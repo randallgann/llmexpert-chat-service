@@ -64,5 +64,15 @@ public class UserKernelConfig : IStorageEntity
     /// </summary>
     public Dictionary<string, object> ContextSettings { get; set; } = new Dictionary<string, object>();
 
+    /// <summary>
+    /// Custom system description for this kernel context. If not set, will use default chat system description.
+    /// </summary>
+    public string? SystemDescription { get; set; }
+
+    /// <summary>
+    /// Gets the safe system description with "TimeSkill" replaced by "TimePlugin"
+    /// </summary>
+    public string? SafeSystemDescription => this.SystemDescription?.Replace("TimeSkill", "TimePlugin", StringComparison.OrdinalIgnoreCase);
+
     public string Partition => throw new NotImplementedException();
 }

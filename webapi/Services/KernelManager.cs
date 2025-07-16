@@ -155,18 +155,16 @@ public class KernelManager : IKernelManager
         // Get user configuration or create default
         var userConfig = await this._configRepository.GetConfigAsync(userId, contextId);
         
+        // If no user config exists, create a default one with a context-specific system description
+        if (userConfig == null)
+        {
+            userConfig = await this.CreateDefaultUserConfigAsync(userId, contextId);
+        }
+        
         // Create a kernel for the user
         Kernel kernel;
-        if (userConfig != null)
-        {
-            this._logger.LogInformation("Creating kernel for user {UserId} with context {ContextId} using custom configuration", userId, contextId);
-            kernel = this._semanticKernelProvider.GetCompletionKernel(userConfig);
-        }
-        else
-        {
-            this._logger.LogInformation("Creating kernel for user {UserId} with context {ContextId} using default configuration", userId, contextId);
-            kernel = this._semanticKernelProvider.GetCompletionKernel();
-        }
+        this._logger.LogInformation("Creating kernel for user {UserId} with context {ContextId} using configuration", userId, contextId);
+        kernel = this._semanticKernelProvider.GetCompletionKernel(userConfig);
         
         try 
         {
@@ -192,6 +190,46 @@ public class KernelManager : IKernelManager
         }
         
         return new UserKernelInfo(userId, contextId, kernel);
+    }
+
+    /// <summary>
+    /// Create a default user configuration with context-specific system description.
+    /// </summary>
+    /// <param name="userId">The user ID.</param>
+    /// <param name="contextId">The context ID.</param>
+    /// <returns>A default user kernel configuration.</returns>
+    private async Task<UserKernelConfig> CreateDefaultUserConfigAsync(string userId, string contextId)
+    {
+        var config = new UserKernelConfig
+        {
+            Id = Guid.NewGuid().ToString(),
+            UserId = userId,
+            ContextId = contextId,
+            SystemDescription = this.GenerateDefaultSystemDescription(contextId)
+        };
+
+        // Save the default config for future use
+        await this._configRepository.SaveConfigAsync(config);
+        
+        this._logger.LogInformation("Created default configuration for user {UserId} with context {ContextId}", userId, contextId);
+        
+        return config;
+    }
+
+    /// <summary>
+    /// Generate a default system description based on the context.
+    /// </summary>
+    /// <param name="contextId">The context ID.</param>
+    /// <returns>A context-specific system description.</returns>
+    private string GenerateDefaultSystemDescription(string contextId)
+    {
+        if (contextId == "default")
+        {
+            return "This is a chat between an intelligent AI bot named Copilot and one or more participants. SK stands for Semantic Kernel, the AI platform used to build the bot. The AI was trained on data through 2021 and is not aware of events that have occurred since then. It also has no ability to access data on the Internet, so it should not claim that it can or say that it will go and look things up. Try to be concise with your answers, though it is not required. Knowledge cutoff: {{$knowledgeCutoff}} / Current date: {{TimePlugin.Now}}.";
+        }
+        
+        // For channel-specific contexts, create a more specific description
+        return $"This is a specialized AI assistant for the '{contextId}' channel/context. I have access to information and documents specific to this channel and can answer questions about the content and topics discussed here. I can help analyze, summarize, and provide insights based on the available channel information. My knowledge is based on the uploaded documents and transcripts for this specific channel context. Knowledge cutoff: {{{{$knowledgeCutoff}}}} / Current date: {{{{TimePlugin.Now}}}}.";
     }
 
     /// <summary>

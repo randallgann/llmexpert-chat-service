@@ -161,4 +161,132 @@ public class UserConfigController : ControllerBase
         
         return this.Ok(new { success = true });
     }
+
+    /// <summary>
+    /// Get the system description for a specific context.
+    /// </summary>
+    /// <param name="contextId">Optional context ID (e.g., channelId). If not provided, returns the default context.</param>
+    /// <returns>The system description for the context.</returns>
+    [Route("userconfig/systemdescription")]
+    [HttpGet]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetSystemDescriptionAsync([FromQuery] string? contextId = null)
+    {
+        var userId = this._authInfo.UserId;
+        var config = await this._configRepository.GetConfigAsync(userId, contextId);
+        
+        var systemDescription = config?.SystemDescription;
+        
+        return this.Ok(new { 
+            contextId = contextId ?? "default",
+            systemDescription = systemDescription,
+            hasCustomSystemDescription = !string.IsNullOrEmpty(systemDescription)
+        });
+    }
+
+    /// <summary>
+    /// Update the system description for a specific context.
+    /// </summary>
+    /// <param name="request">The system description update request.</param>
+    /// <returns>The updated system description.</returns>
+    [Route("userconfig/systemdescription")]
+    [HttpPost]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> UpdateSystemDescriptionAsync([FromBody] UpdateSystemDescriptionRequest request)
+    {
+        var userId = this._authInfo.UserId;
+        var contextId = request.ContextId ?? "default";
+        
+        // Get existing config or create a new one
+        var config = await this._configRepository.GetConfigAsync(userId, contextId);
+        if (config == null)
+        {
+            config = new UserKernelConfig
+            {
+                Id = Guid.NewGuid().ToString(),
+                UserId = userId,
+                ContextId = contextId,
+                Settings = new Dictionary<string, object>(),
+                CompletionOptions = new LLMOptions(),
+                EmbeddingOptions = new LLMOptions(),
+                EnabledPlugins = new List<string>(),
+                ApiKeys = new Dictionary<string, string>(),
+                ContextSettings = new Dictionary<string, object>()
+            };
+        }
+        
+        // Update the system description
+        config.SystemDescription = request.SystemDescription;
+        config.UpdatedOn = DateTimeOffset.UtcNow;
+        
+        // Save the config
+        await this._configRepository.SaveConfigAsync(config);
+        
+        // Release the current kernel so a new one will be created with the updated config
+        await this._kernelManager.ReleaseUserKernelAsync(userId, contextId);
+        
+        this._logger.LogInformation("Updated system description for user {UserId} with context {ContextId}", 
+            userId, contextId);
+        
+        return this.Ok(new { 
+            contextId = contextId,
+            systemDescription = config.SystemDescription,
+            safeSystemDescription = config.SafeSystemDescription
+        });
+    }
+
+    /// <summary>
+    /// Reset the system description for a specific context to the default.
+    /// </summary>
+    /// <param name="contextId">Optional context ID to reset. If not provided, resets the default context.</param>
+    /// <returns>A success indication.</returns>
+    [Route("userconfig/systemdescription/reset")]
+    [HttpPost]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<IActionResult> ResetSystemDescriptionAsync([FromQuery] string? contextId = null)
+    {
+        var userId = this._authInfo.UserId;
+        contextId ??= "default";
+        
+        // Get existing config
+        var config = await this._configRepository.GetConfigAsync(userId, contextId);
+        if (config != null)
+        {
+            // Clear the system description to use default
+            config.SystemDescription = null;
+            config.UpdatedOn = DateTimeOffset.UtcNow;
+            
+            // Save the config
+            await this._configRepository.SaveConfigAsync(config);
+            
+            // Release the current kernel so a new one will be created with the default config
+            await this._kernelManager.ReleaseUserKernelAsync(userId, contextId);
+        }
+        
+        this._logger.LogInformation("Reset system description for user {UserId} with context {ContextId}", 
+            userId, contextId);
+        
+        return this.Ok(new { 
+            success = true,
+            contextId = contextId,
+            message = "System description reset to default"
+        });
+    }
+}
+
+/// <summary>
+/// Request model for updating system description.
+/// </summary>
+public class UpdateSystemDescriptionRequest
+{
+    /// <summary>
+    /// The context ID for the system description.
+    /// </summary>
+    public string? ContextId { get; set; }
+    
+    /// <summary>
+    /// The new system description.
+    /// </summary>
+    public string? SystemDescription { get; set; }
 }

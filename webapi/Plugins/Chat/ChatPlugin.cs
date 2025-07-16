@@ -74,6 +74,11 @@ public class ChatPlugin
     private readonly QdrantCollectionManager _qdrantCollectionManager;
 
     /// <summary>
+    /// Repository for user kernel configurations.
+    /// </summary>
+    private readonly IUserKernelConfigRepository _userKernelConfigRepository;
+
+    /// <summary>
     /// Azure content safety moderator.
     /// </summary>
     private readonly AzureContentSafety? _contentSafety = null;
@@ -91,6 +96,7 @@ public class ChatPlugin
         IOptions<DocumentMemoryOptions> documentImportOptions,
         ILogger logger,
         QdrantCollectionManager qdrantCollectionManager,
+        IUserKernelConfigRepository userKernelConfigRepository,
         AzureContentSafety? contentSafety = null)
     {
         this._logger = logger;
@@ -102,6 +108,7 @@ public class ChatPlugin
         // Clone the prompt options to avoid modifying the original prompt options.
         this._promptOptions = promptOptions.Value.Copy();
         this._qdrantCollectionManager = qdrantCollectionManager;
+        this._userKernelConfigRepository = userKernelConfigRepository;
 
         this._kernelMemoryRetriever = new KernelMemoryRetriever(promptOptions, chatSessionRepository, memoryClient, qdrantCollectionManager, logger);
 
@@ -206,7 +213,7 @@ public class ChatPlugin
         CancellationToken cancellationToken = default)
     {
         // Set the system description in the prompt options
-        await this.SetSystemDescriptionAsync(chatId, cancellationToken);
+        await this.SetSystemDescriptionAsync(chatId, userId, cancellationToken);
 
         // Save this new message to memory such that subsequent chat responses can use it
         await this.UpdateBotResponseStatusOnClientAsync(chatId, "Saving user message to chat history", cancellationToken);
@@ -733,11 +740,13 @@ public class ChatPlugin
 
     /// <summary>
     /// Set the system description in the prompt options.
+    /// Priority order: kernel-specific system description > chat session system description > default
     /// </summary>
     /// <param name="chatId">Id of the chat session</param>
+    /// <param name="userId">Id of the user</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <exception cref="ArgumentException">Throw if the chat session does not exist.</exception>
-    private async Task SetSystemDescriptionAsync(string chatId, CancellationToken cancellationToken)
+    private async Task SetSystemDescriptionAsync(string chatId, string userId, CancellationToken cancellationToken)
     {
         ChatSession? chatSession = null;
         if (!await this._chatSessionRepository.TryFindByIdAsync(chatId, callback: v => chatSession = v))
@@ -745,6 +754,22 @@ public class ChatPlugin
             throw new ArgumentException("Chat session does not exist.");
         }
 
-        this._promptOptions.SystemDescription = chatSession!.SafeSystemDescription;
+        string contextId = chatSession!.ContextId ?? "default";
+        
+        // Try to get kernel-specific system description first
+        var userKernelConfig = await this._userKernelConfigRepository.GetConfigAsync(userId, contextId);
+        
+        if (!string.IsNullOrEmpty(userKernelConfig?.SafeSystemDescription))
+        {
+            // Use kernel-specific system description
+            this._promptOptions.SystemDescription = userKernelConfig.SafeSystemDescription;
+            this._logger.LogInformation("Using kernel-specific system description for user {UserId} with context {ContextId}", userId, contextId);
+        }
+        else
+        {
+            // Fall back to chat session system description
+            this._promptOptions.SystemDescription = chatSession.SafeSystemDescription;
+            this._logger.LogInformation("Using chat session system description for chat {ChatId}", chatId);
+        }
     }
 }

@@ -110,6 +110,7 @@ internal static class SemanticKernelExtensions
                 documentImportOptions: sp.GetRequiredService<IOptions<DocumentMemoryOptions>>(),
                 logger: sp.GetRequiredService<ILogger<ChatPlugin>>(),
                 qdrantCollectionManager: sp.GetRequiredService<QdrantCollectionManager>(),
+                userKernelConfigRepository: sp.GetRequiredService<IUserKernelConfigRepository>(),
                 contentSafety: sp.GetService<AzureContentSafety>()),
             nameof(ChatPlugin));
 
