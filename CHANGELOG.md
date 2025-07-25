@@ -7,6 +7,47 @@ This changelog serves as a reference for developers working on Chat Copilot to t
 
 ## Changes
 
+### 2025-07-16: Kernel-Specific System Description Customization
+
+Implemented a comprehensive system allowing each kernel/channel to have its own unique and configurable system description, enabling channel-specific AI personalities and context-aware responses.
+
+**New Features:**
+- **Kernel-Specific System Descriptions**: Added `SystemDescription` property to `UserKernelConfig` model with backward-compatible `SafeSystemDescription` property
+- **Context-Aware Default Generation**: Automatic generation of channel-specific default system descriptions during kernel creation
+- **Hierarchical System Description Priority**: Kernel-specific descriptions take precedence over chat session descriptions, which take precedence over global defaults
+- **New API Endpoints**: Added dedicated REST API endpoints for system description management:
+  - `GET /userconfig/systemdescription` - Retrieve current system description for a context
+  - `POST /userconfig/systemdescription` - Update system description for a context
+  - `POST /userconfig/systemdescription/reset` - Reset system description to default
+- **Frontend Implementation Guide**: Created comprehensive documentation for frontend team at `/docs/system-description-customization-frontend-guide.md`
+
+**Technical Implementation:**
+- **Enhanced UserKernelConfig Model** (`webapi/Models/Kernel/UserKernelConfig.cs`): Added SystemDescription and SafeSystemDescription properties
+- **Updated KernelManager** (`webapi/Services/KernelManager.cs`): Modified to create default UserKernelConfig with context-specific system descriptions
+- **Enhanced ChatPlugin** (`webapi/Plugins/Chat/ChatPlugin.cs`): Updated to prioritize kernel-specific system descriptions over chat session descriptions
+- **Extended UserConfigController** (`webapi/Controllers/UserConfigController.cs`): Added specialized endpoints for system description management
+- **Updated Service Registration** (`webapi/Extensions/SemanticKernelExtensions.cs`): Added UserKernelConfigRepository dependency to ChatPlugin
+
+**Default System Description Templates:**
+- **Default Context**: Standard Chat Copilot description with knowledge cutoff and current date placeholders
+- **Channel-Specific Context**: Specialized description identifying the assistant as context-specific with access to channel documents and transcripts
+- **Template Variable Support**: Full support for template variables like `{{$knowledgeCutoff}}` and `{{TimePlugin.Now}}`
+- **Backward Compatibility**: Automatic TimeSkill → TimePlugin replacement for legacy descriptions
+
+**Key Architecture Benefits:**
+- **Context Isolation**: Each channel/context gets its own tailored AI personality
+- **User Customization**: Users can override default descriptions with custom prompts through the UI
+- **Automatic Kernel Refresh**: Changes take effect immediately for new chat sessions without requiring restarts
+- **Graceful Fallbacks**: Robust fallback chain ensures descriptions are always available
+- **Template Processing**: Rich template variable support for dynamic content insertion
+
+**Impact:**
+- Enables channel-specific AI personalities that understand their context and purpose
+- Provides foundation for advanced context-aware AI behavior customization
+- Maintains full backward compatibility with existing chat sessions and system descriptions
+- Enables future enhancements like AI personality presets and context-specific behavior tuning
+- Ready for frontend integration with comprehensive API documentation
+
 ### 2025-07-08: Transcript Import Feature for YouTube Video Integration
 
 Added comprehensive transcript import functionality to enable seamless integration with external video transcription services, allowing video content to be processed into searchable vector embeddings.
