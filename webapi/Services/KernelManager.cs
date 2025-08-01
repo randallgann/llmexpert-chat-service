@@ -119,20 +119,42 @@ public class KernelManager : IKernelManager
             
             foreach (var collection in userCollections)
             {
-                // Extract contextId from the collection name (last part after last underscore)
-                string[] parts = collection.Split('_');
-                if (parts.Length >= 3)
+                // Parse the collection name to extract contextId and type
+                // Format: cc_{userId}_{contextId}_{type}
+                if (Models.Storage.QdrantCollectionName.TryParse(collection, out var parsedName) && parsedName != null)
                 {
-                    string extractedContextId = parts.Last();
-                    await this._qdrantCollectionManager.DeleteCollectionAsync(userId, extractedContextId);
+                    await this._qdrantCollectionManager.DeleteCollectionAsync(userId, parsedName.ContextId, parsedName.Type);
+                    this._logger.LogInformation("Deleted collection {CollectionName} for user {UserId}", collection, userId);
+                }
+                else
+                {
+                    this._logger.LogWarning("Failed to parse collection name: {CollectionName}", collection);
                 }
             }
         }
         else
         {
-            // Delete only the specific context's collection
+            // Delete all collection types for the specific context
             contextId ??= "default";
-            await this._qdrantCollectionManager.DeleteCollectionAsync(userId, contextId);
+            
+            // Get all collections for this user
+            var collections = await this._qdrantCollectionManager.ListCollectionsAsync();
+            var collectionPrefix = $"cc_{Models.Storage.QdrantCollectionName.NormalizeId(userId)}_{Models.Storage.QdrantCollectionName.NormalizeId(contextId)}_";
+            var contextCollections = collections.Where(c => c.StartsWith(collectionPrefix));
+            
+            foreach (var collection in contextCollections)
+            {
+                // Parse the collection name to extract the type
+                if (Models.Storage.QdrantCollectionName.TryParse(collection, out var parsedName) && parsedName != null)
+                {
+                    await this._qdrantCollectionManager.DeleteCollectionAsync(userId, contextId, parsedName.Type);
+                    this._logger.LogInformation("Deleted collection {CollectionName} for user {UserId} and context {ContextId}", collection, userId, contextId);
+                }
+                else
+                {
+                    this._logger.LogWarning("Failed to parse collection name: {CollectionName}", collection);
+                }
+            }
         }
     }
 

@@ -56,7 +56,28 @@ public class QdrantCollectionName
             return false;
         }
 
-        result = new QdrantCollectionName(parts[1], parts[2], parts.Length > 3 ? parts[3] : "default");
+        // Handle cases where the collection name might have more parts due to IDs containing dashes
+        // We need at least: cc, userId, contextId, type (4 parts minimum)
+        if (parts.Length == 4)
+        {
+            result = new QdrantCollectionName(parts[1], parts[2], parts[3]);
+        }
+        else if (parts.Length > 4)
+        {
+            // The userId or contextId might contain dashes, so we need to reconstruct them
+            // Assume the last part is the type and the second-to-last is at least part of contextId
+            string type = parts[parts.Length - 1];
+            string contextId = parts[parts.Length - 2];
+            
+            // Reconstruct userId from remaining parts (skip "cc" and the last two parts)
+            string userId = string.Join("-", parts.Skip(1).Take(parts.Length - 3));
+            
+            result = new QdrantCollectionName(userId, contextId, type);
+        }
+        else
+        {
+            return false;
+        }
         return true;
     }
 

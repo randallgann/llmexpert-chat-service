@@ -74,12 +74,41 @@ DELETE /api/kernel/collections/{userId}?contextId={contextId}&deleteAllContexts=
 ```
 Permanently deletes Qdrant collections for a specific user.
 
+### Dual Collection Architecture
+
+The system uses two types of collections for comprehensive memory management:
+
+#### Memory Collections (`-memory` type)
+- **Purpose**: Store semantic chat memories (conversation context, extracted insights)
+- **Content Types**: WorkingMemory, LongTermMemory, DocumentMemory
+- **Search Parameters**: Filtered by chatId and memoryName for precise retrieval
+- **Relevance Threshold**: Variable based on memory type (0.6-0.9 range)
+
+#### Default Collections (`-default` type) 
+- **Purpose**: Store transcript content from imported YouTube videos
+- **Content Types**: Video transcript segments with metadata (timestamps, video info)
+- **Search Parameters**: No document ID or memory name filters for maximum retrieval
+- **Relevance Threshold**: 0.3 (permissive to maximize transcript content discovery)
+- **Content Identification**: Tagged with `content_type: "video_transcript"`
+
+#### Dual Collection Memory Retrieval
+
+When processing chat messages, the system performs parallel searches across both collection types:
+
+1. **Semantic Memory Search**: Queries `-memory` collections for conversational context
+2. **Transcript Content Search**: Queries `-default` collections for relevant video content  
+3. **Unified Processing**: Combines results from both searches into a single memory context
+4. **Content Formatting**: Transcript content appears as `[TranscriptContent] {content}` in responses
+
+This architecture ensures that AI responses can reference both ongoing conversation context and specific topics from imported video transcripts.
+
 ### User Isolation
 
 Each user (based on their user ID) gets isolated Qdrant collections, ensuring that:
 1. Users can't access each other's vector data
 2. Each context (like a specific chat) can have its own isolated memory
 3. Vector data persists even when kernels are released or the app restarts
+4. Both semantic memories and transcript content are properly isolated by user and context
 
 ## API Usage Notes
 
