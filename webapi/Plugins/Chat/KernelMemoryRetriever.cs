@@ -56,7 +56,8 @@ public class KernelMemoryRetriever
         {
             this._promptOptions.DocumentMemoryName,
             this._promptOptions.LongTermMemoryName,
-            this._promptOptions.WorkingMemoryName
+            this._promptOptions.WorkingMemoryName,
+            "TranscriptContent" // Special memory type for transcript data
         };
     }
 
@@ -71,7 +72,9 @@ public class KernelMemoryRetriever
         [Description("Maximum number of tokens")]
         int tokenLimit,
         [Description("User ID for the specific user")]
-        string userId = "")
+        string userId = "",
+        [Description("Context ID for the specific context")]
+        string contextId = "")
     {
         ChatSession? chatSession = null;
         if (!await this._chatSessionRepository.TryFindByIdAsync(chatId, callback: v => chatSession = v))
@@ -79,17 +82,33 @@ public class KernelMemoryRetriever
             throw new ArgumentException($"Chat session {chatId} not found.");
         }
 
-        // Get the context ID from the chat session or default to "default"
-        string contextId = chatSession?.ContextId ?? "default";
+        // Use provided contextId, or get from chat session, or default to "default"
+        if (string.IsNullOrEmpty(contextId))
+        {
+            contextId = chatSession?.ContextId ?? "default";
+            this._logger.LogInformation("QueryMemoriesAsync: Using chat session contextId: {ContextId}", contextId);
+        }
+        else
+        {
+            this._logger.LogInformation("QueryMemoriesAsync: Using provided contextId: {ContextId}", contextId);
+        }
 
         var remainingToken = tokenLimit;
 
         // Search for relevant memories.
         List<(Citation Citation, Citation.Partition Memory)> relevantMemories = new();
         List<Task> tasks = new();
+        
+        // Search semantic memory collections (WorkingMemory, LongTermMemory, DocumentMemory)
         foreach (var memoryName in this._memoryNames)
         {
             tasks.Add(SearchMemoryAsync(memoryName));
+        }
+
+        // Additionally search the transcript/default collection for user-specific content
+        if (!string.IsNullOrEmpty(userId))
+        {
+            tasks.Add(SearchTranscriptCollectionAsync());
         }
 
         // Global document memory. - There is no longer a global document memory
@@ -107,10 +126,11 @@ public class KernelMemoryRetriever
             FormatSnippets();
 
             // <summary>
-            // Format long term and working memories.
+            // Format long term and working memories, and transcript content.
             // </summary>
             void FormatMemories()
             {
+                // Format standard memories from MemoryMap
                 foreach (var memoryName in this._promptOptions.MemoryMap.Keys)
                 {
                     if (memoryMap.TryGetValue(memoryName, out var memories))
@@ -125,6 +145,21 @@ public class KernelMemoryRetriever
                             var memoryText = $"[{memoryName}] {memoryContent}\n";
                             builderMemory.Append(memoryText);
                         }
+                    }
+                }
+
+                // Format transcript content separately
+                if (memoryMap.TryGetValue("TranscriptContent", out var transcriptMemories))
+                {
+                    foreach ((var memoryContent, _) in transcriptMemories)
+                    {
+                        if (builderMemory.Length == 0)
+                        {
+                            builderMemory.Append("Past memories (format: [memory type] <label>: <details>):\n");
+                        }
+
+                        var memoryText = $"[TranscriptContent] {memoryContent}\n";
+                        builderMemory.Append(memoryText);
                     }
                 }
             }
@@ -180,6 +215,44 @@ public class KernelMemoryRetriever
                     isGlobalMemory ? DocumentMemoryOptions.GlobalDocumentChatId.ToString() : chatId,
                     memoryName);
 
+            this._logger.LogInformation(
+                "Search results for collection {CollectionName}, query: '{Query}', memoryName: '{MemoryName}': {ResultCount} results",
+                collectionName, query, memoryName, searchResult.Results.Count);
+
+            foreach (var result in searchResult.Results.SelectMany(c => c.Partitions.Select(p => (c, p))))
+            {
+                relevantMemories.Add(result);
+            }
+        }
+
+        // <summary>
+        // Search the transcript/default collection for content.
+        // This searches the collection where transcript data is stored.
+        // </summary>
+        async Task SearchTranscriptCollectionAsync()
+        {
+            // Get the transcript collection name (default type)
+            string collectionName = this._qdrantCollectionManager.GetCollectionNameString(userId, contextId, "default");
+            await this._qdrantCollectionManager.EnsureCollectionExistsAsync(userId, contextId, "default");
+
+            this._logger.LogInformation(
+                "Searching transcript collection {CollectionName} for user {UserId} with context {ContextId}",
+                collectionName, userId, contextId);
+
+            // Use a lower relevance threshold for transcript content to be more permissive
+            // Don't filter by chatId or memoryName since transcript content has different tag structure
+            var searchResult =
+                await this._memoryClient.SearchMemoryAsync(
+                    collectionName,
+                    query,
+                    0.3f, // Lower threshold for transcript content - more permissive than DocumentMemoryMinRelevance (0.66)
+                    null, // Don't filter by document ID for transcript content
+                    null); // Don't filter by memory name for transcript content
+
+            this._logger.LogInformation(
+                "Search results for transcript collection {CollectionName}, query: '{Query}': {ResultCount} results",
+                collectionName, query, searchResult.Results.Count);
+
             foreach (var result in searchResult.Results.SelectMany(c => c.Partitions.Select(p => (c, p))))
             {
                 relevantMemories.Add(result);
@@ -200,9 +273,22 @@ public class KernelMemoryRetriever
                 var tokenCount = TokenUtils.TokenCount(result.Memory.Text);
                 if (remainingToken - tokenCount > 0)
                 {
+                    string? memoryName = null;
+                    
+                    // Check if this is a memory with TagMemory (semantic memories)
                     if (result.Memory.Tags.TryGetValue(MemoryTags.TagMemory, out var tag) && tag.Count > 0)
                     {
-                        var memoryName = tag.Single()!;
+                        memoryName = tag.Single()!;
+                    }
+                    // Check if this is transcript content (has content_type tag)
+                    else if (result.Memory.Tags.TryGetValue("content_type", out var contentTypeTag) && 
+                             contentTypeTag.Count > 0 && contentTypeTag.Single() == "video_transcript")
+                    {
+                        memoryName = "TranscriptContent";
+                    }
+
+                    if (!string.IsNullOrEmpty(memoryName))
+                    {
                         var citationSource = CitationSource.FromKernelMemoryCitation(
                             result.Citation,
                             result.Memory.Text,
@@ -221,8 +307,8 @@ public class KernelMemoryRetriever
                             remainingToken -= tokenCount;
                         }
 
-                        // Only documents will have citations.
-                        if (memoryName == this._promptOptions.DocumentMemoryName)
+                        // Documents and transcript content will have citations.
+                        if (memoryName == this._promptOptions.DocumentMemoryName || memoryName == "TranscriptContent")
                         {
                             citationMap.TryAdd(result.Citation.Link, citationSource);
                         }
@@ -275,6 +361,10 @@ public class KernelMemoryRetriever
             return (upper - lower) * memoryBalance + lower;
         }
         else if (memoryName == this._promptOptions.DocumentMemoryName)
+        {
+            return this._promptOptions.DocumentMemoryMinRelevance;
+        }
+        else if (memoryName == "TranscriptContent")
         {
             return this._promptOptions.DocumentMemoryMinRelevance;
         }

@@ -282,7 +282,12 @@ public class ChatPlugin
 
         // Query relevant semantic and document memories
         await this.UpdateBotResponseStatusOnClientAsync(chatId, "Extracting semantic and document memories", cancellationToken);
-        (var memoryText, var citationMap) = await this._kernelMemoryRetriever.QueryMemoriesAsync(userIntent, chatId, chatMemoryTokenBudget, userId);
+
+        // Get contextId from chatContext if available, otherwise it will fall back to chat session's contextId
+        string contextId = chatContext.TryGetValue("contextId", out var contextIdValue) ? contextIdValue?.ToString() ?? "" : "";
+        this._logger.LogInformation("ChatPlugin: Extracted contextId from chatContext: '{ContextId}'", contextId);
+
+        (var memoryText, var citationMap) = await this._kernelMemoryRetriever.QueryMemoriesAsync(userIntent, chatId, chatMemoryTokenBudget, userId, contextId);
         if (!string.IsNullOrWhiteSpace(memoryText))
         {
             metaPrompt.AddSystemMessage(memoryText);

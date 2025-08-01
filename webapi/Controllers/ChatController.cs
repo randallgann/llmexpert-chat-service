@@ -130,7 +130,10 @@ public class ChatController : ControllerBase, IDisposable
         // Get the context ID from the Ask model, falling back to chat's contextId
         // If neither is available, use "default"
         string contextId = ask.ContextId ?? chat!.ContextId ?? "default";
-        
+
+        // Add contextId to the context variables so it's available to the ChatPlugin
+        contextVariables["contextId"] = contextId;
+
         // Get the kernel for this user and context
         Kernel kernel = await kernelManager.GetUserKernelAsync(authInfo.UserId, contextId);
         this._logger.LogInformation("Using kernel for user {UserId} with context {ContextId}", authInfo.UserId, contextId);

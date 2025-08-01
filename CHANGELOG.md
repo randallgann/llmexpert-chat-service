@@ -7,6 +7,61 @@ This changelog serves as a reference for developers working on Chat Copilot to t
 
 ## Changes
 
+### 2025-07-25: Dual Collection Memory Retrieval System
+
+Implemented a comprehensive dual collection search system that allows chat responses to retrieve content from both semantic memory collections and transcript content collections, significantly improving the AI's ability to respond with relevant information from YouTube transcript data.
+
+**Problem Solved:**
+- Previously, chat responses could only access semantic memory stored in `-memory` collections
+- YouTube transcript content imported via the transcript import feature was stored in `-default` collections but never retrieved during chat exchanges
+- Users would ask questions about video content but the AI would respond with "I don't have access to that information" despite the data being present in Qdrant
+
+**New Features:**
+- **Dual Collection Search**: Enhanced `KernelMemoryRetriever` to search both `-memory` and `-default` collections simultaneously
+- **Transcript Content Retrieval**: Added `SearchTranscriptCollectionAsync` method to specifically query transcript collections
+- **Flexible Search Parameters**: Transcript searches use permissive parameters (0.3 relevance threshold, no document ID or memory name filters) to maximize content retrieval
+- **Enhanced Content Processing**: Updated `ProcessMemories` method to handle transcript content with `content_type: "video_transcript"` tags
+- **TranscriptContent Memory Type**: Added "TranscriptContent" as a special memory type with appropriate relevance threshold handling
+
+**Technical Implementation:**
+- **Modified KernelMemoryRetriever.cs**:
+  - Added `SearchTranscriptCollectionAsync` method for searching `-default` collections
+  - Updated `QueryMemoriesAsync` to search both collection types in parallel
+  - Enhanced `ProcessMemories` to identify and format transcript content differently from semantic memories
+  - Added support for "TranscriptContent" in `CalculateRelevanceThreshold` method
+- **Collection Architecture**: 
+  - `-memory` collections: Store semantic chat memories (WorkingMemory, LongTermMemory, DocumentMemory)
+  - `-default` collections: Store transcript content from YouTube videos with video-specific metadata
+- **Search Optimization**:
+  - Transcript searches use lower relevance threshold (0.3 vs 0.66) for more permissive matching
+  - Removed document ID filtering for transcript content since it uses video-based IDs, not chat IDs
+  - Removed memory name filtering to allow retrieval regardless of tag structure
+
+**Key Architecture Benefits:**
+- **Comprehensive Content Access**: Chat responses now include both conversational context and relevant video transcript content
+- **Context-Aware Responses**: AI can reference specific topics discussed in imported video content
+- **Proper Data Isolation**: Maintains user and context-specific collection separation
+- **Performance Optimized**: Parallel search execution across both collection types
+- **Fault Tolerant**: Individual collection search failures don't break the entire memory retrieval process
+
+**Technical Details:**
+- **Collection Naming Pattern**: `cc-{userId}-{contextId}-{type}` where type is either "memory" or "default"
+- **Content Identification**: Transcript content identified by `content_type: "video_transcript"` tags vs semantic memories with `TagMemory` tags
+- **Search Filtering**: Semantic memory searches filter by chatId and memoryName, transcript searches use no filters for maximum retrieval
+- **Content Formatting**: Transcript content formatted as `[TranscriptContent] {content}` in the final memory context
+
+**Impact:**
+- Resolves the fundamental disconnect between transcript import and chat retrieval systems
+- Enables AI responses that can reference specific video content and discussions
+- Provides foundation for comprehensive multi-media content integration
+- Significantly improves user experience by making imported transcript content actually accessible during conversations
+- Maintains backward compatibility with existing semantic memory functionality
+
+**Debugging Journey:**
+- Initial issue: Transcript content was successfully imported but never retrieved during chat
+- Root cause: Memory retrieval system only searched `-memory` collections, ignoring `-default` collections with transcript data
+- Key fixes: Added dual collection search, removed restrictive search filters for transcript content, implemented proper content type identification and processing
+
 ### 2025-07-16: Kernel-Specific System Description Customization
 
 Implemented a comprehensive system allowing each kernel/channel to have its own unique and configurable system description, enabling channel-specific AI personalities and context-aware responses.
