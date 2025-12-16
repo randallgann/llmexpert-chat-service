@@ -1,6 +1,7 @@
 ﻿// Copyright (c) Microsoft. All rights reserved.
 
 using System.IO;
+using System.Text;
 using CopilotChat.WebApi.Auth;
 using CopilotChat.WebApi.Extensions;
 using CopilotChat.WebApi.Models.Request;
@@ -122,9 +123,9 @@ public class TranscriptImportController : ControllerBase
                         {segment.Text}
                         """;
                     
-                    // Create stream from text content
+                    // Create stream from text content with explicit UTF-8 encoding
                     using var stream = new MemoryStream();
-                    using var writer = new StreamWriter(stream);
+                    using var writer = new StreamWriter(stream, Encoding.UTF8, leaveOpen: true);
                     await writer.WriteAsync(formattedContent);
                     await writer.FlushAsync();
                     stream.Position = 0;

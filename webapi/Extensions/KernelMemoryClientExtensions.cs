@@ -1,5 +1,6 @@
 ﻿// Copyright (c) Microsoft. All rights reserved.
 
+using System.Text;
 using CopilotChat.Shared;
 using CopilotChat.Shared.Ocr.Tesseract;
 using CopilotChat.WebApi.Models.Storage;
@@ -182,7 +183,7 @@ internal static class KernelMemoryClientExtensions
         CancellationToken cancellationToken = default)
     {
         using var stream = new MemoryStream();
-        using var writer = new StreamWriter(stream);
+        using var writer = new StreamWriter(stream, Encoding.UTF8, leaveOpen: true);
         await writer.WriteAsync(memory);
         await writer.FlushAsync(cancellationToken);
         stream.Position = 0;
