@@ -55,6 +55,9 @@ public static class CopilotChatServiceExtensions
 
         AddOptions<MsGraphOboPluginOptions>(MsGraphOboPluginOptions.PropertyName);
 
+        // Available models configuration
+        AddOptions<AvailableModelsOptions>(AvailableModelsOptions.PropertyName);
+
         return services;
 
         void AddOptions<TOptions>(string propertyName)

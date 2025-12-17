@@ -2,9 +2,11 @@
 
 using CopilotChat.WebApi.Auth;
 using CopilotChat.WebApi.Models.Kernel;
+using CopilotChat.WebApi.Options;
 using CopilotChat.WebApi.Services;
 using CopilotChat.WebApi.Storage;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 namespace CopilotChat.WebApi.Controllers;
 
@@ -17,6 +19,7 @@ public class UserConfigController : ControllerBase
     private readonly IUserKernelConfigRepository _configRepository;
     private readonly IAuthInfo _authInfo;
     private readonly IKernelManager _kernelManager;
+    private readonly IOptions<AvailableModelsOptions> _modelsOptions;
     private readonly ILogger<UserConfigController> _logger;
 
     /// <summary>
@@ -25,16 +28,19 @@ public class UserConfigController : ControllerBase
     /// <param name="configRepository">The user kernel config repository.</param>
     /// <param name="authInfo">The auth info.</param>
     /// <param name="kernelManager">The kernel manager.</param>
+    /// <param name="modelsOptions">The available models options.</param>
     /// <param name="logger">The logger.</param>
     public UserConfigController(
         IUserKernelConfigRepository configRepository,
         IAuthInfo authInfo,
         IKernelManager kernelManager,
+        IOptions<AvailableModelsOptions> modelsOptions,
         ILogger<UserConfigController> logger)
     {
         this._configRepository = configRepository;
         this._authInfo = authInfo;
         this._kernelManager = kernelManager;
+        this._modelsOptions = modelsOptions;
         this._logger = logger;
     }
 
@@ -97,23 +103,168 @@ public class UserConfigController : ControllerBase
     public async Task<IActionResult> UpdateUserConfigAsync([FromBody] UserKernelConfig config)
     {
         var userId = this._authInfo.UserId;
-        
+
         // Ensure the config is for the current user
         if (config.UserId != userId)
         {
             return this.BadRequest("User ID in configuration does not match authenticated user.");
         }
-        
+
+        // Validate and populate CompletionOptions from SelectedModelId if provided
+        if (!string.IsNullOrEmpty(config.SelectedModelId))
+        {
+            var validationResult = this.ValidateAndApplySelectedModel(config);
+            if (validationResult != null)
+            {
+                return validationResult;
+            }
+        }
+
         // Save the config
         await this._configRepository.SaveConfigAsync(config);
-        
+
         // Release the current kernel so a new one will be created with the updated config
         await this._kernelManager.ReleaseUserKernelAsync(userId, config.ContextId);
-        
-        this._logger.LogInformation("Updated kernel configuration for user {UserId} with context {ContextId}", 
+
+        this._logger.LogInformation("Updated kernel configuration for user {UserId} with context {ContextId}",
             userId, config.ContextId);
-        
+
         return this.Ok(config);
+    }
+
+    /// <summary>
+    /// Update only the selected model for a specific context.
+    /// </summary>
+    /// <param name="request">The model selection request.</param>
+    /// <returns>The updated configuration.</returns>
+    [Route("userconfig/model")]
+    [HttpPost]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> UpdateSelectedModelAsync([FromBody] UpdateSelectedModelRequest request)
+    {
+        var userId = this._authInfo.UserId;
+        var contextId = request.ContextId ?? "default";
+
+        // Get existing config or create a new one
+        var config = await this._configRepository.GetConfigAsync(userId, contextId);
+        if (config == null)
+        {
+            config = new UserKernelConfig
+            {
+                Id = Guid.NewGuid().ToString(),
+                UserId = userId,
+                ContextId = contextId,
+                Settings = new Dictionary<string, object>(),
+                CompletionOptions = new LLMOptions(),
+                EmbeddingOptions = new LLMOptions(),
+                EnabledPlugins = new List<string>(),
+                ApiKeys = new Dictionary<string, string>(),
+                ContextSettings = new Dictionary<string, object>()
+            };
+        }
+
+        // Set the selected model
+        config.SelectedModelId = request.ModelId;
+
+        // Validate and populate CompletionOptions from SelectedModelId
+        var validationResult = this.ValidateAndApplySelectedModel(config);
+        if (validationResult != null)
+        {
+            return validationResult;
+        }
+
+        config.UpdatedOn = DateTimeOffset.UtcNow;
+
+        // Save the config
+        await this._configRepository.SaveConfigAsync(config);
+
+        // Release the current kernel so a new one will be created with the updated config
+        await this._kernelManager.ReleaseUserKernelAsync(userId, contextId);
+
+        this._logger.LogInformation("Updated selected model to {ModelId} for user {UserId} with context {ContextId}",
+            request.ModelId, userId, contextId);
+
+        return this.Ok(new
+        {
+            success = true,
+            selectedModelId = config.SelectedModelId,
+            completionOptions = config.CompletionOptions,
+            contextId = contextId
+        });
+    }
+
+    /// <summary>
+    /// Get the current selected model for a specific context.
+    /// </summary>
+    /// <param name="contextId">Optional context ID.</param>
+    /// <returns>The current model selection.</returns>
+    [Route("userconfig/model")]
+    [HttpGet]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetSelectedModelAsync([FromQuery] string? contextId = null)
+    {
+        var userId = this._authInfo.UserId;
+        var config = await this._configRepository.GetConfigAsync(userId, contextId);
+
+        var selectedModelId = config?.SelectedModelId;
+        AvailableModel? selectedModel = null;
+
+        if (!string.IsNullOrEmpty(selectedModelId))
+        {
+            selectedModel = this._modelsOptions.Value.Models
+                .FirstOrDefault(m => m.Id.Equals(selectedModelId, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // If no model selected, return default
+        if (selectedModel == null)
+        {
+            var defaultModelId = this._modelsOptions.Value.DefaultModelId;
+            selectedModel = this._modelsOptions.Value.Models
+                .FirstOrDefault(m => m.Id.Equals(defaultModelId, StringComparison.OrdinalIgnoreCase));
+            selectedModelId = defaultModelId;
+        }
+
+        return this.Ok(new
+        {
+            contextId = contextId ?? "default",
+            selectedModelId = selectedModelId,
+            model = selectedModel,
+            isDefault = config?.SelectedModelId == null
+        });
+    }
+
+    /// <summary>
+    /// Validates the selected model ID and populates CompletionOptions from it.
+    /// </summary>
+    /// <param name="config">The configuration to validate and update.</param>
+    /// <returns>A BadRequest result if validation fails, null if successful.</returns>
+    private IActionResult? ValidateAndApplySelectedModel(UserKernelConfig config)
+    {
+        if (string.IsNullOrEmpty(config.SelectedModelId))
+        {
+            return null;
+        }
+
+        var selectedModel = this._modelsOptions.Value.Models
+            .FirstOrDefault(m => m.Id.Equals(config.SelectedModelId, StringComparison.OrdinalIgnoreCase));
+
+        if (selectedModel == null)
+        {
+            this._logger.LogWarning("Invalid model ID: {ModelId}", config.SelectedModelId);
+            return this.BadRequest(new
+            {
+                error = $"Invalid model ID: {config.SelectedModelId}",
+                availableModels = this._modelsOptions.Value.Models.Select(m => new { m.Id, m.DisplayName })
+            });
+        }
+
+        // Auto-populate CompletionOptions from the selected model
+        config.CompletionOptions ??= new LLMOptions();
+        config.CompletionOptions.Provider = selectedModel.Provider;
+        config.CompletionOptions.ModelId = selectedModel.ModelId;
+
+        return null;
     }
 
     /// <summary>
@@ -284,9 +435,25 @@ public class UpdateSystemDescriptionRequest
     /// The context ID for the system description.
     /// </summary>
     public string? ContextId { get; set; }
-    
+
     /// <summary>
     /// The new system description.
     /// </summary>
     public string? SystemDescription { get; set; }
+}
+
+/// <summary>
+/// Request model for updating the selected model.
+/// </summary>
+public class UpdateSelectedModelRequest
+{
+    /// <summary>
+    /// The context ID for the model selection.
+    /// </summary>
+    public string? ContextId { get; set; }
+
+    /// <summary>
+    /// The model ID from the AvailableModels configuration.
+    /// </summary>
+    public string ModelId { get; set; } = string.Empty;
 }

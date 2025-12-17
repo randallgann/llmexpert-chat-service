@@ -70,6 +70,12 @@ public class UserKernelConfig : IStorageEntity
     public string? SystemDescription { get; set; }
 
     /// <summary>
+    /// The selected model ID from the AvailableModels configuration.
+    /// If set, this takes precedence over CompletionOptions for model selection.
+    /// </summary>
+    public string? SelectedModelId { get; set; }
+
+    /// <summary>
     /// Gets the safe system description with "TimeSkill" replaced by "TimePlugin"
     /// </summary>
     public string? SafeSystemDescription => this.SystemDescription?.Replace("TimeSkill", "TimePlugin", StringComparison.OrdinalIgnoreCase);
