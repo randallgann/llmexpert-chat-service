@@ -8,6 +8,11 @@ namespace CopilotChat.WebApi.Models.Kernel;
 public class LLMOptions
 {
     /// <summary>
+    /// The AI service provider: "OpenAI", "AzureOpenAI", "Anthropic", "Ollama".
+    /// </summary>
+    public string Provider { get; set; } = "OpenAI";
+
+    /// <summary>
     /// The model ID to use.
     /// </summary>
     public string ModelId { get; set; } = string.Empty;

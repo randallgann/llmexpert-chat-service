@@ -61,66 +61,83 @@ public sealed class SemanticKernelProvider
         // Apply user config or use default
         var kernelConfig = ApplyDefaultOrUserConfig(userConfig);
 
-        switch (memoryOptions.TextGeneratorType)
+        // Determine which provider to use:
+        // 1. User's CompletionOptions.Provider (if set)
+        // 2. Global TextGeneratorType from KernelMemory config
+        var selectedProvider = !string.IsNullOrEmpty(kernelConfig.CompletionOptions?.Provider)
+            ? kernelConfig.CompletionOptions.Provider
+            : memoryOptions.TextGeneratorType;
+
+        switch (selectedProvider)
         {
             case string x when x.Equals("AzureOpenAI", StringComparison.OrdinalIgnoreCase):
             case string y when y.Equals("AzureOpenAIText", StringComparison.OrdinalIgnoreCase):
-                var azureAIOptions = memoryOptions.GetServiceConfig<AzureOpenAIConfig>(this._configuration, "AzureOpenAIText");
-                
-                // Apply user-specific overrides if available
-                var modelId = kernelConfig.CompletionOptions?.ModelId ?? azureAIOptions.Deployment;
-                var endpoint = kernelConfig.CompletionOptions?.Endpoint ?? azureAIOptions.Endpoint;
-                var apiKey = kernelConfig.ApiKeys.TryGetValue("AzureOpenAI", out var key) ? key : azureAIOptions.APIKey;
-                
-#pragma warning disable CA2000 // No need to dispose of HttpClient instances from IHttpClientFactory
-                var httpClient = this._httpClientFactory.CreateClient();
-                
-                // Create execution settings using the correct namespace
-                // But we don't need to pass these explicitly as the AddAzureOpenAIChatCompletion method 
-                // doesn't take them directly anymore in the newer version of SK
-                
-                // Ensure we have a valid model ID
-                if (string.IsNullOrWhiteSpace(modelId))
-                {
-                    modelId = "gpt-4"; // Default to gpt-4 if not specified
-                }
-                
-                builder.AddAzureOpenAIChatCompletion(
-                    modelId,
-                    endpoint,
-                    apiKey,
-                    httpClient: httpClient);
+                RegisterAzureOpenAIService(builder, kernelConfig, memoryOptions);
                 break;
 
             case string x when x.Equals("OpenAI", StringComparison.OrdinalIgnoreCase):
-                var openAIOptions = memoryOptions.GetServiceConfig<OpenAIConfig>(this._configuration, "OpenAI");
-                
-                // Apply user-specific overrides if available
-                var openAiModelId = kernelConfig.CompletionOptions?.ModelId ?? openAIOptions.TextModel;
-                var openAiApiKey = kernelConfig.ApiKeys.TryGetValue("OpenAI", out var openAiKey) ? openAiKey : openAIOptions.APIKey;
-                
-                // Create execution settings using the correct namespace
-                // But we don't need to pass these explicitly as the AddOpenAIChatCompletion method 
-                // doesn't take them directly anymore in the newer version of SK
-                
-                // Ensure we have a valid model ID
-                if (string.IsNullOrWhiteSpace(openAiModelId))
-                {
-                    openAiModelId = "gpt-4o"; // Default to gpt-4o if not specified
-                }
-                
-                builder.AddOpenAIChatCompletion(
-                    openAiModelId,
-                    openAiApiKey,
-                    httpClient: this._httpClientFactory.CreateClient());
-#pragma warning restore CA2000
+                RegisterOpenAIService(builder, kernelConfig, memoryOptions);
                 break;
 
             default:
-                throw new ArgumentException($"Invalid {nameof(memoryOptions.TextGeneratorType)} value in 'KernelMemory' settings.");
+                throw new ArgumentException($"Invalid provider '{selectedProvider}'. Supported providers are 'OpenAI' and 'AzureOpenAI'.");
         }
 
         return builder.Build();
+    }
+
+    /// <summary>
+    /// Register OpenAI chat completion service.
+    /// </summary>
+    private void RegisterOpenAIService(IKernelBuilder builder, UserKernelConfig kernelConfig, KernelMemoryConfig memoryOptions)
+    {
+        var openAIOptions = memoryOptions.GetServiceConfig<OpenAIConfig>(this._configuration, "OpenAI");
+
+        // Apply user-specific overrides if available
+        var openAiModelId = kernelConfig.CompletionOptions?.ModelId ?? openAIOptions.TextModel;
+        var openAiApiKey = kernelConfig.ApiKeys.TryGetValue("OpenAI", out var openAiKey) ? openAiKey : openAIOptions.APIKey;
+
+        // Ensure we have a valid model ID
+        if (string.IsNullOrWhiteSpace(openAiModelId))
+        {
+            openAiModelId = "gpt-4o"; // Default to gpt-4o if not specified
+        }
+
+#pragma warning disable CA2000 // No need to dispose of HttpClient instances from IHttpClientFactory
+        builder.AddOpenAIChatCompletion(
+            openAiModelId,
+            openAiApiKey,
+            serviceId: "openai-completion",
+            httpClient: this._httpClientFactory.CreateClient());
+#pragma warning restore CA2000
+    }
+
+    /// <summary>
+    /// Register Azure OpenAI chat completion service.
+    /// </summary>
+    private void RegisterAzureOpenAIService(IKernelBuilder builder, UserKernelConfig kernelConfig, KernelMemoryConfig memoryOptions)
+    {
+        var azureAIOptions = memoryOptions.GetServiceConfig<AzureOpenAIConfig>(this._configuration, "AzureOpenAIText");
+
+        // Apply user-specific overrides if available
+        var modelId = kernelConfig.CompletionOptions?.ModelId ?? azureAIOptions.Deployment;
+        var endpoint = kernelConfig.CompletionOptions?.Endpoint ?? azureAIOptions.Endpoint;
+        var apiKey = kernelConfig.ApiKeys.TryGetValue("AzureOpenAI", out var key) ? key : azureAIOptions.APIKey;
+
+        // Ensure we have a valid model ID
+        if (string.IsNullOrWhiteSpace(modelId))
+        {
+            modelId = "gpt-4"; // Default to gpt-4 if not specified
+        }
+
+#pragma warning disable CA2000 // No need to dispose of HttpClient instances from IHttpClientFactory
+        builder.AddAzureOpenAIChatCompletion(
+            modelId,
+            endpoint,
+            apiKey,
+            serviceId: "azure-completion",
+            httpClient: this._httpClientFactory.CreateClient());
+#pragma warning restore CA2000
     }
 
     /// <summary>

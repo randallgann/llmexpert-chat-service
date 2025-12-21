@@ -7,6 +7,37 @@ This changelog serves as a reference for developers working on Chat Copilot to t
 
 ## Changes
 
+### 2025-12-16: Multi-LLM Model Selection
+
+Added the ability for users to select from multiple LLM models per channel context, replacing the previous hardcoded model configuration.
+
+**New Features:**
+- **Model Selection API**: New `ModelsController` with endpoints to list available models, get model details, and retrieve models by provider
+- **User Model Preferences**: Extended `UserKernelConfig` with `SelectedModelId` to persist model selection per user and context
+- **Dynamic Provider Switching**: `SemanticKernelProvider` now supports switching between OpenAI and AzureOpenAI based on user selection
+- **Model Validation**: `UserConfigController` validates model selections against configured available models
+
+**API Endpoints:**
+- `GET /api/models` - List all available models
+- `GET /api/models/{modelId}` - Get specific model details
+- `GET /api/models/default` - Get default model configuration
+- `GET /api/models/by-provider` - Get models grouped by provider
+- `GET /userconfig/model` - Get current selected model for context
+- `POST /userconfig/model` - Update selected model for context
+
+**Configuration:**
+- New `AvailableModels` section in `appsettings.json` defines available models with metadata (provider, displayName, description, costTier, maxContextTokens, supportsVision)
+- Default models: GPT-4o, GPT-4o-mini, GPT-3.5-turbo
+
+**Files Changed:**
+- `Models/Kernel/LLMOptions.cs` - Added `Provider` field
+- `Models/Kernel/AvailableModel.cs` - New model class
+- `Options/AvailableModelsOptions.cs` - New options class
+- `Models/Kernel/UserKernelConfig.cs` - Added `SelectedModelId`
+- `Services/SemanticKernelProvider.cs` - Refactored for provider-based selection
+- `Controllers/ModelsController.cs` - New controller
+- `Controllers/UserConfigController.cs` - Added model selection endpoints
+
 ### 2025-07-25: Dual Collection Memory Retrieval System
 
 Implemented a comprehensive dual collection search system that allows chat responses to retrieve content from both semantic memory collections and transcript content collections, significantly improving the AI's ability to respond with relevant information from YouTube transcript data.
