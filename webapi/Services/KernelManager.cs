@@ -44,14 +44,14 @@ public class KernelManager : IKernelManager
     }
 
     /// <inheritdoc/>
-    public async Task<Kernel> GetUserKernelAsync(string userId, string? contextId = null)
+    public async Task<Kernel> GetUserKernelAsync(string userId, string? contextId = null, string? contextName = null)
     {
         contextId ??= "default";
         string key = $"{userId}:{contextId}";
 
         if (!this._userKernels.TryGetValue(key, out var userKernelInfo))
         {
-            userKernelInfo = await this.CreateUserKernelInfoAsync(userId, contextId);
+            userKernelInfo = await this.CreateUserKernelInfoAsync(userId, contextId, contextName);
             this._userKernels[key] = userKernelInfo;
         }
 
@@ -164,7 +164,7 @@ public class KernelManager : IKernelManager
     /// <param name="userId">The user ID.</param>
     /// <param name="contextId">The context ID.</param>
     /// <returns>A new user kernel info.</returns>
-    private async Task<UserKernelInfo> CreateUserKernelInfoAsync(string userId, string contextId)
+    private async Task<UserKernelInfo> CreateUserKernelInfoAsync(string userId, string contextId, string? contextName = null)
     {
         // First, ensure Qdrant collection exists for this user-context pair
         bool collectionCreated = await this._qdrantCollectionManager.EnsureCollectionExistsAsync(userId, contextId);
@@ -173,14 +173,14 @@ public class KernelManager : IKernelManager
             this._logger.LogWarning("Failed to create Qdrant collection for user {UserId} with context {ContextId}", userId, contextId);
             // Continue anyway, as the kernel might still work with fallback storage
         }
-        
+
         // Get user configuration or create default
         var userConfig = await this._configRepository.GetConfigAsync(userId, contextId);
-        
+
         // If no user config exists, create a default one with a context-specific system description
         if (userConfig == null)
         {
-            userConfig = await this.CreateDefaultUserConfigAsync(userId, contextId);
+            userConfig = await this.CreateDefaultUserConfigAsync(userId, contextId, contextName);
         }
         
         // Create a kernel for the user
@@ -219,15 +219,17 @@ public class KernelManager : IKernelManager
     /// </summary>
     /// <param name="userId">The user ID.</param>
     /// <param name="contextId">The context ID.</param>
+    /// <param name="contextName">Optional human-readable context name (e.g., YouTube channel name).</param>
     /// <returns>A default user kernel configuration.</returns>
-    private async Task<UserKernelConfig> CreateDefaultUserConfigAsync(string userId, string contextId)
+    private async Task<UserKernelConfig> CreateDefaultUserConfigAsync(string userId, string contextId, string? contextName = null)
     {
         var config = new UserKernelConfig
         {
             Id = Guid.NewGuid().ToString(),
             UserId = userId,
             ContextId = contextId,
-            SystemDescription = this.GenerateDefaultSystemDescription(contextId)
+            ContextName = contextName,
+            SystemDescription = this.GenerateDefaultSystemDescription(contextId, contextName)
         };
 
         // Save the default config for future use
@@ -242,16 +244,20 @@ public class KernelManager : IKernelManager
     /// Generate a default system description based on the context.
     /// </summary>
     /// <param name="contextId">The context ID.</param>
+    /// <param name="contextName">Optional human-readable context name (e.g., YouTube channel name).</param>
     /// <returns>A context-specific system description.</returns>
-    private string GenerateDefaultSystemDescription(string contextId)
+    private string GenerateDefaultSystemDescription(string contextId, string? contextName = null)
     {
         if (contextId == "default")
         {
             return "This is a chat between an intelligent AI bot named Copilot and one or more participants. SK stands for Semantic Kernel, the AI platform used to build the bot. The AI was trained on data through 2021 and is not aware of events that have occurred since then. It also has no ability to access data on the Internet, so it should not claim that it can or say that it will go and look things up. Try to be concise with your answers, though it is not required. Knowledge cutoff: {{$knowledgeCutoff}} / Current date: {{TimePlugin.Now}}.";
         }
-        
+
+        // Use contextName if provided, otherwise fall back to contextId
+        var displayName = !string.IsNullOrEmpty(contextName) ? contextName : contextId;
+
         // For channel-specific contexts, create a more specific description
-        return $"This is a specialized AI assistant for the '{contextId}' channel/context. I have access to information and documents specific to this channel and can answer questions about the content and topics discussed here. I can help analyze, summarize, and provide insights based on the available channel information. My knowledge is based on the uploaded documents and transcripts for this specific channel context. Knowledge cutoff: {{{{$knowledgeCutoff}}}} / Current date: {{{{TimePlugin.Now}}}}.";
+        return $"This is a specialized AI assistant for the '{displayName}' YouTube channel. I have access to transcripts, video content, and information specific to this channel. I can answer questions about the videos, topics discussed, and insights from the channel content. When asked about my name or identity, I should identify as the AI assistant for the '{displayName}' channel. My knowledge is based on the video transcripts and metadata for this specific channel. Knowledge cutoff: {{{{$knowledgeCutoff}}}} / Current date: {{{{TimePlugin.Now}}}}.";
     }
 
     /// <summary>

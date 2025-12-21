@@ -86,17 +86,20 @@ public class KernelController : ControllerBase
     /// Get information about the current user's kernel for a specific context.
     /// </summary>
     /// <param name="contextId">Optional context ID. If not provided, gets the default context.</param>
+    /// <param name="contextName">Optional human-readable context name (e.g., YouTube channel name). Used when creating a new kernel.</param>
     /// <returns>Information about the kernel.</returns>
     [Route("api/kernel/info")]
     [HttpGet]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> GetCurrentUserKernelInfo([FromQuery] string? contextId = null)
+    public async Task<IActionResult> GetCurrentUserKernelInfo(
+        [FromQuery] string? contextId = null,
+        [FromQuery] string? contextName = null)
     {
         try
         {
             var userId = this._authInfo.UserId;
-            var kernel = await this._kernelManager.GetUserKernelAsync(userId, contextId);
+            var kernel = await this._kernelManager.GetUserKernelAsync(userId, contextId, contextName);
             
             if (kernel == null)
             {

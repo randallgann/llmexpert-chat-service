@@ -16,6 +16,12 @@ public class CreateKernelRequest
     public string? ContextId { get; set; }
 
     /// <summary>
+    /// The human-readable name for this context (e.g., YouTube channel name).
+    /// Used in the system description to help the LLM understand its context.
+    /// </summary>
+    public string? ContextName { get; set; }
+
+    /// <summary>
     /// Options for the completion model.
     /// </summary>
     public LLMOptions? CompletionOptions { get; set; }
@@ -37,10 +43,22 @@ public class CreateKernelRequest
     /// <returns>A UserKernelConfig object.</returns>
     public UserKernelConfig ToUserKernelConfig(string userId)
     {
+        var contextId = this.ContextId ?? "default";
+        var displayName = !string.IsNullOrEmpty(this.ContextName) ? this.ContextName : contextId;
+
+        // Generate system description based on context
+        string? systemDescription = null;
+        if (contextId != "default")
+        {
+            systemDescription = $"This is a specialized AI assistant for the '{displayName}' YouTube channel. I have access to transcripts, video content, and information specific to this channel. I can answer questions about the videos, topics discussed, and insights from the channel content. When asked about my name or identity, I should identify as the AI assistant for the '{displayName}' channel. My knowledge is based on the video transcripts and metadata for this specific channel. Knowledge cutoff: {{{{$knowledgeCutoff}}}} / Current date: {{{{TimePlugin.Now}}}}.";
+        }
+
         return new UserKernelConfig
         {
             UserId = userId,
-            ContextId = this.ContextId ?? "default",
+            ContextId = contextId,
+            ContextName = this.ContextName,
+            SystemDescription = systemDescription,
             CreatedOn = DateTimeOffset.UtcNow,
             UpdatedOn = DateTimeOffset.UtcNow,
             Settings = new Dictionary<string, object>(),

@@ -25,6 +25,12 @@ public class UserKernelConfig : IStorageEntity
     public string ContextId { get; set; } = "default";
 
     /// <summary>
+    /// The human-readable name for this context (e.g., YouTube channel name).
+    /// Used in the system description to help the LLM understand its context.
+    /// </summary>
+    public string? ContextName { get; set; }
+
+    /// <summary>
     /// The timestamp when this configuration was created.
     /// </summary>
     public DateTimeOffset CreatedOn { get; set; } = DateTimeOffset.UtcNow;

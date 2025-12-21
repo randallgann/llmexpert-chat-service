@@ -14,8 +14,9 @@ public interface IKernelManager
     /// </summary>
     /// <param name="userId">The user ID.</param>
     /// <param name="contextId">The context ID (e.g., channelId or other identifier). If null, uses a default context.</param>
+    /// <param name="contextName">Optional human-readable context name (e.g., YouTube channel name). Used when creating a new kernel.</param>
     /// <returns>A kernel for the user.</returns>
-    Task<Kernel> GetUserKernelAsync(string userId, string? contextId = null);
+    Task<Kernel> GetUserKernelAsync(string userId, string? contextId = null, string? contextName = null);
 
     /// <summary>
     /// Release a kernel for a specific user and context.
