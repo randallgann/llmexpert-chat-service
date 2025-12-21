@@ -257,7 +257,7 @@ public class KernelManager : IKernelManager
         var displayName = !string.IsNullOrEmpty(contextName) ? contextName : contextId;
 
         // For channel-specific contexts, create a more specific description
-        return $"This is a specialized AI assistant for the '{displayName}' YouTube channel. I have access to transcripts, video content, and information specific to this channel. I can answer questions about the videos, topics discussed, and insights from the channel content. When asked about my name or identity, I should identify as the AI assistant for the '{displayName}' channel. My knowledge is based on the video transcripts and metadata for this specific channel. Knowledge cutoff: {{{{$knowledgeCutoff}}}} / Current date: {{{{TimePlugin.Now}}}}.";
+        return $"This is a specialized AI assistant for the '{displayName}' YouTube channel. I have access to transcripts, video content, and information specific to this channel. I can answer questions about the videos, topics discussed, and insights from the channel content. When asked about my name or identity, I should identify as the AI assistant for the '{displayName}' channel. My knowledge is based on the video transcripts and metadata for this specific channel.";
     }
 
     /// <summary>
