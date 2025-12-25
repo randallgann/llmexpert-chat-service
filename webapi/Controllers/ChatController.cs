@@ -417,6 +417,7 @@ public class ChatController : ControllerBase, IDisposable
         const string UserNameKey = "userName";
         const string ChatIdKey = "chatId";
         const string MessageKey = "message";
+        const string ImagesKey = "images";
 
         var contextVariables = new KernelArguments();
         foreach (var variable in ask.Variables)
@@ -428,6 +429,12 @@ public class ChatController : ControllerBase, IDisposable
         contextVariables[UserNameKey] = authInfo.Name;
         contextVariables[ChatIdKey] = chatId;
         contextVariables[MessageKey] = ask.Input;
+
+        // Pass images for multimodal support (serialized as JSON)
+        if (ask.Images?.Count > 0)
+        {
+            contextVariables[ImagesKey] = JsonSerializer.Serialize(ask.Images);
+        }
 
         return contextVariables;
     }

@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Text.Json;
 using CopilotChat.WebApi.Auth;
 using CopilotChat.WebApi.Hubs;
+using CopilotChat.WebApi.Models.Request;
 using CopilotChat.WebApi.Models.Response;
 using CopilotChat.WebApi.Models.Storage;
 using CopilotChat.WebApi.Options;
@@ -297,6 +298,9 @@ public class ChatPlugin
         // Add as many chat history messages to meta-prompt as the token budget will allow
         await this.UpdateBotResponseStatusOnClientAsync(chatId, "Extracting chat history", cancellationToken);
         string allowedChatHistory = await this.GetAllowedChatHistoryAsync(chatId, maxRequestTokenBudget - tokensUsed, metaPrompt, cancellationToken);
+
+        // Add images to the chat history if provided (multimodal support)
+        this.AddImagesToLastUserMessage(metaPrompt, chatContext);
 
         // Store token usage of prompt template
         chatContext[TokenUtils.GetFunctionKey("SystemMetaPrompt")] = TokenUtils.GetContextMessagesTokenCount(metaPrompt).ToString(CultureInfo.CurrentCulture);
@@ -775,6 +779,120 @@ public class ChatPlugin
             // Fall back to chat session system description
             this._promptOptions.SystemDescription = chatSession.SafeSystemDescription;
             this._logger.LogInformation("Using chat session system description for chat {ChatId}", chatId);
+        }
+    }
+
+    /// <summary>
+    /// Add images to the last user message in the chat history for multimodal support.
+    /// If images are provided in the context, this modifies the last user message to include
+    /// both text and image content.
+    /// </summary>
+    /// <param name="chatHistory">The chat history to modify.</param>
+    /// <param name="chatContext">The kernel arguments containing potential images.</param>
+    private void AddImagesToLastUserMessage(ChatHistory chatHistory, KernelArguments chatContext)
+    {
+        // Check if images are provided in the context
+        if (!chatContext.TryGetValue("images", out var imagesJson) || imagesJson is null)
+        {
+            return;
+        }
+
+        List<ImageReference>? images;
+        try
+        {
+            images = JsonSerializer.Deserialize<List<ImageReference>>(imagesJson.ToString()!);
+        }
+        catch (JsonException ex)
+        {
+            this._logger.LogWarning(ex, "Failed to deserialize images from context");
+            return;
+        }
+
+        if (images is null || images.Count == 0)
+        {
+            return;
+        }
+
+        // Find the last user message in the chat history
+        ChatMessageContent? lastUserMessage = null;
+        int lastUserMessageIndex = -1;
+        for (int i = chatHistory.Count - 1; i >= 0; i--)
+        {
+            if (chatHistory[i].Role == AuthorRole.User)
+            {
+                lastUserMessage = chatHistory[i];
+                lastUserMessageIndex = i;
+                break;
+            }
+        }
+
+        if (lastUserMessage is null || lastUserMessageIndex < 0)
+        {
+            this._logger.LogWarning("No user message found in chat history to add images to");
+            return;
+        }
+
+        // Create a new collection with both text and image content
+        var contentItems = new ChatMessageContentItemCollection();
+
+        // Add the original text content
+        if (!string.IsNullOrEmpty(lastUserMessage.Content))
+        {
+            contentItems.Add(new TextContent(lastUserMessage.Content));
+        }
+
+        // Add image content
+        foreach (var image in images)
+        {
+            if (string.IsNullOrEmpty(image.Url))
+            {
+                continue;
+            }
+
+            try
+            {
+                // Handle both data URIs and regular URLs
+                if (image.Url.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Parse data URI: data:image/png;base64,<base64data>
+                    var dataUri = image.Url;
+                    var commaIndex = dataUri.IndexOf(',');
+                    if (commaIndex > 0)
+                    {
+                        var mimeType = image.MimeType;
+                        if (string.IsNullOrEmpty(mimeType))
+                        {
+                            // Extract MIME type from data URI
+                            var headerPart = dataUri.Substring(5, commaIndex - 5); // Skip "data:"
+                            var semiIndex = headerPart.IndexOf(';');
+                            mimeType = semiIndex > 0 ? headerPart.Substring(0, semiIndex) : headerPart;
+                        }
+
+                        var base64Data = dataUri.Substring(commaIndex + 1);
+                        var imageBytes = Convert.FromBase64String(base64Data);
+                        contentItems.Add(new Microsoft.SemanticKernel.ImageContent(imageBytes, mimeType));
+                        this._logger.LogInformation("Added base64 image with MIME type: {MimeType}", mimeType);
+                    }
+                }
+                else
+                {
+                    // Regular URL
+                    contentItems.Add(new Microsoft.SemanticKernel.ImageContent(new Uri(image.Url)));
+                    this._logger.LogInformation("Added image URL: {Url}", image.Url);
+                }
+            }
+            catch (Exception ex)
+            {
+                this._logger.LogWarning(ex, "Failed to add image: {Url}", image.Url);
+            }
+        }
+
+        // Replace the last user message with the multimodal version
+        if (contentItems.Count > 0)
+        {
+            chatHistory.RemoveAt(lastUserMessageIndex);
+            chatHistory.Insert(lastUserMessageIndex, new ChatMessageContent(AuthorRole.User, contentItems));
+            this._logger.LogInformation("Modified last user message to include {ImageCount} images", images.Count);
         }
     }
 }
