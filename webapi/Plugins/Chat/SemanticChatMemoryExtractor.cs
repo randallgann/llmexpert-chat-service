@@ -83,12 +83,15 @@ internal static class SemanticChatMemoryExtractor
                 options.ResponseTokenLimit -
                 TokenUtils.TokenCount(memoryPrompt);
 
-#pragma warning disable SKEXP0010 // Type is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
+            // Use structured outputs with type-safe response format.
+            // SK 1.68.0+ supports passing a Type to ResponseFormat which automatically
+            // generates the JSON schema and enforces structured output from the model.
+#pragma warning disable SKEXP0010 // Type is for evaluation purposes only and is subject to change or removal in future updates.
             var memoryExtractionArguments = new KernelArguments(kernelArguments, executionSettings: new Dictionary<string, PromptExecutionSettings>
             {
-                { PromptExecutionSettings.DefaultServiceId, new OpenAIPromptExecutionSettings { ResponseFormat = "json_object" } }
+                { PromptExecutionSettings.DefaultServiceId, new OpenAIPromptExecutionSettings { ResponseFormat = typeof(SemanticChatMemory) } }
             });
-#pragma warning restore SKEXP0010 // Type is for evaluation purposes only and is subject to change or removal in future updates. Suppress this diagnostic to proceed.
+#pragma warning restore SKEXP0010
 
             memoryExtractionArguments["tokenLimit"] = remainingToken.ToString(new NumberFormatInfo());
             memoryExtractionArguments["memoryName"] = memoryName;
@@ -113,6 +116,9 @@ internal static class SemanticChatMemoryExtractor
                 logger.LogError("Unable to determine token usage for {0}", $"SystemCognitive_{memoryType}");
             }
 
+            // Deserialize the structured output response.
+            // With structured outputs, the model is guaranteed to return valid JSON
+            // matching the SemanticChatMemory schema, eliminating parse errors.
             SemanticChatMemory memory = SemanticChatMemory.FromJson(result.ToString());
 
             return memory;

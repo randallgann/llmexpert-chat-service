@@ -27,35 +27,39 @@
     <PackageVersion Include="Microsoft.Azure.Functions.Worker.Extensions.OpenApi" Version="1.5.1" />
     <PackageVersion Include="Microsoft.Azure.Functions.Worker.Sdk" Version="1.18.1" />
   </ItemGroup>
+  <!-- Semantic Kernel Core - Updated 2025-12-24 -->
   <ItemGroup>
-    <PackageVersion Include="Microsoft.SemanticKernel" Version="1.28.0" />
-    <PackageVersion Include="Microsoft.SemanticKernel.Abstractions" Version="1.28.0" />
+    <PackageVersion Include="Microsoft.SemanticKernel" Version="1.68.0" />
+    <PackageVersion Include="Microsoft.SemanticKernel.Abstractions" Version="1.68.0" />
   </ItemGroup>
+  <!-- Semantic Kernel Connectors -->
   <ItemGroup>
-    <PackageVersion Include="Microsoft.SemanticKernel.Connectors.AzureAISearch" Version="1.28.0-preview" />
-    <PackageVersion Include="Microsoft.SemanticKernel.Connectors.Qdrant" Version="1.28.0-preview" />
+    <PackageVersion Include="Microsoft.SemanticKernel.Connectors.AzureAISearch" Version="1.65.0-preview" />
+    <PackageVersion Include="Microsoft.SemanticKernel.Connectors.Qdrant" Version="1.65.0-preview" />
   </ItemGroup>
+  <!-- Semantic Kernel Plugins -->
   <ItemGroup>
-    <PackageVersion Include="Microsoft.SemanticKernel.Plugins.Core" Version="1.28.0-alpha" />
-    <PackageVersion Include="Microsoft.SemanticKernel.Plugins.Memory" Version="1.28.0-alpha" />
-    <PackageVersion Include="Microsoft.SemanticKernel.Plugins.MsGraph" Version="1.28.0-alpha" />
-    <PackageVersion Include="Microsoft.SemanticKernel.Plugins.OpenApi" Version="1.28.0-alpha" />
-    <PackageVersion Include="Microsoft.SemanticKernel.Plugins.Web" Version="1.28.0-alpha" />
+    <PackageVersion Include="Microsoft.SemanticKernel.Plugins.Core" Version="1.66.0-preview" />
+    <PackageVersion Include="Microsoft.SemanticKernel.Plugins.Memory" Version="1.65.0-alpha" />
+    <PackageVersion Include="Microsoft.SemanticKernel.Plugins.MsGraph" Version="1.65.0-alpha" />
+    <PackageVersion Include="Microsoft.SemanticKernel.Plugins.OpenApi" Version="1.65.0-alpha" />
+    <PackageVersion Include="Microsoft.SemanticKernel.Plugins.Web" Version="1.65.0-alpha" />
   </ItemGroup>
+  <!-- Kernel Memory - Updated to latest compatible version -->
   <ItemGroup>
-    <PackageVersion Include="Microsoft.KernelMemory.AI.AzureOpenAI" Version="0.92.241112.1" />
-    <PackageVersion Include="Microsoft.KernelMemory.AI.Ollama" Version="0.92.241112.1" />
-    <PackageVersion Include="Microsoft.KernelMemory.AI.OpenAI" Version="0.92.241112.1" />
-    <PackageVersion Include="Microsoft.KernelMemory.Abstractions" Version="0.92.241112.1" />
-    <PackageVersion Include="Microsoft.KernelMemory.Core" Version="0.92.241112.1" />
-    <PackageVersion Include="Microsoft.KernelMemory.DataFormats.AzureAIDocIntel" Version="0.92.241112.1" />
-    <PackageVersion Include="Microsoft.KernelMemory.DocumentStorage.AzureBlobs" Version="0.92.241112.1" />
-    <PackageVersion Include="Microsoft.KernelMemory.MemoryDb.AzureAISearch" Version="0.92.241112.1" />
-    <PackageVersion Include="Microsoft.KernelMemory.MemoryDb.Postgres" Version="0.92.241112.1" />
-    <PackageVersion Include="Microsoft.KernelMemory.MemoryDb.Qdrant" Version="0.92.241112.1" />
-    <PackageVersion Include="Microsoft.KernelMemory.MemoryDb.SQLServer" Version="0.92.241112.1" />
-    <PackageVersion Include="Microsoft.KernelMemory.Orchestration.AzureQueues" Version="0.92.241112.1" />
-    <PackageVersion Include="Microsoft.KernelMemory.Orchestration.RabbitMQ" Version="0.92.241112.1" />
+    <PackageVersion Include="Microsoft.KernelMemory.AI.AzureOpenAI" Version="0.98.250508.3" />
+    <PackageVersion Include="Microsoft.KernelMemory.AI.Ollama" Version="0.98.250508.3" />
+    <PackageVersion Include="Microsoft.KernelMemory.AI.OpenAI" Version="0.98.250508.3" />
+    <PackageVersion Include="Microsoft.KernelMemory.Abstractions" Version="0.98.250508.3" />
+    <PackageVersion Include="Microsoft.KernelMemory.Core" Version="0.98.250508.3" />
+    <PackageVersion Include="Microsoft.KernelMemory.DataFormats.AzureAIDocIntel" Version="0.98.250508.3" />
+    <PackageVersion Include="Microsoft.KernelMemory.DocumentStorage.AzureBlobs" Version="0.98.250508.3" />
+    <PackageVersion Include="Microsoft.KernelMemory.MemoryDb.AzureAISearch" Version="0.98.250508.3" />
+    <PackageVersion Include="Microsoft.KernelMemory.MemoryDb.Postgres" Version="0.98.250508.3" />
+    <PackageVersion Include="Microsoft.KernelMemory.MemoryDb.Qdrant" Version="0.98.250508.3" />
+    <PackageVersion Include="Microsoft.KernelMemory.MemoryDb.SQLServer" Version="0.98.250508.3" />
+    <PackageVersion Include="Microsoft.KernelMemory.Orchestration.AzureQueues" Version="0.98.250508.3" />
+    <PackageVersion Include="Microsoft.KernelMemory.Orchestration.RabbitMQ" Version="0.98.250508.3" />
   </ItemGroup>
   <ItemGroup>
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
