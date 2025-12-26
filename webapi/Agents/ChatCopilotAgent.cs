@@ -1,0 +1,351 @@
+// Copyright (c) Microsoft. All rights reserved.
+
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using CopilotChat.WebApi.Auth;
+using CopilotChat.WebApi.Hubs;
+using CopilotChat.WebApi.Models.Request;
+using CopilotChat.WebApi.Models.Response;
+using CopilotChat.WebApi.Models.Storage;
+using CopilotChat.WebApi.Options;
+using CopilotChat.WebApi.Storage;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Options;
+using Microsoft.SemanticKernel;
+using Microsoft.SemanticKernel.Agents;
+using Microsoft.SemanticKernel.ChatCompletion;
+using Microsoft.SemanticKernel.Connectors.OpenAI;
+using StreamingChatMessageContent = Microsoft.SemanticKernel.StreamingChatMessageContent;
+
+namespace CopilotChat.WebApi.Agents;
+
+/// <summary>
+/// ChatCopilotAgent wraps the Semantic Kernel ChatCompletionAgent to provide
+/// a simplified chat experience. This is a proof-of-concept implementation
+/// for evaluating the Agent Framework as an alternative to the current ChatPlugin.
+///
+/// Key differences from ChatPlugin:
+/// - Uses ChatCompletionAgent for orchestration instead of manual prompt construction
+/// - Memory retrieval is exposed as a tool the agent can invoke when needed
+/// - Audience and intent extraction are handled implicitly by the agent's reasoning
+/// - Simpler code structure (~200 lines vs ~900 lines in ChatPlugin)
+/// </summary>
+public class ChatCopilotAgent
+{
+    private readonly Kernel _kernel;
+    private readonly ChatMessageRepository _chatMessageRepository;
+    private readonly ChatSessionRepository _chatSessionRepository;
+    private readonly IHubContext<MessageRelayHub> _messageRelayHubContext;
+    private readonly PromptsOptions _promptOptions;
+    private readonly AgentMemoryPlugin _memoryPlugin;
+    private readonly IUserKernelConfigRepository _userKernelConfigRepository;
+    private readonly ILogger<ChatCopilotAgent> _logger;
+
+    public ChatCopilotAgent(
+        Kernel kernel,
+        ChatMessageRepository chatMessageRepository,
+        ChatSessionRepository chatSessionRepository,
+        IHubContext<MessageRelayHub> messageRelayHubContext,
+        IOptions<PromptsOptions> promptOptions,
+        AgentMemoryPlugin memoryPlugin,
+        IUserKernelConfigRepository userKernelConfigRepository,
+        ILogger<ChatCopilotAgent> logger)
+    {
+        this._kernel = kernel;
+        this._chatMessageRepository = chatMessageRepository;
+        this._chatSessionRepository = chatSessionRepository;
+        this._messageRelayHubContext = messageRelayHubContext;
+        this._promptOptions = promptOptions.Value;
+        this._memoryPlugin = memoryPlugin;
+        this._userKernelConfigRepository = userKernelConfigRepository;
+        this._logger = logger;
+    }
+
+    /// <summary>
+    /// Process a chat message using the Agent Framework.
+    /// This is the main entry point, equivalent to ChatPlugin.ChatAsync.
+    /// </summary>
+    public async Task<CopilotChatMessage> ChatAsync(
+        string message,
+        string userId,
+        string userName,
+        string chatId,
+        string contextId,
+        List<ImageReference>? images = null,
+        CancellationToken cancellationToken = default)
+    {
+        this._logger.LogInformation(
+            "ChatCopilotAgent.ChatAsync started for user {UserId}, chat {ChatId}, context {ContextId}",
+            userId, chatId, contextId);
+
+        // Get the chat session
+        ChatSession? chatSession = null;
+        if (!await this._chatSessionRepository.TryFindByIdAsync(chatId, callback: v => chatSession = v))
+        {
+            throw new ArgumentException($"Chat session {chatId} not found.");
+        }
+
+        // Save the user message
+        await this.UpdateBotResponseStatusOnClientAsync(chatId, "Saving user message", cancellationToken);
+        var userMessage = await this.SaveUserMessageAsync(message, userId, userName, chatId, cancellationToken);
+
+        // Get system description (from kernel config or chat session)
+        var systemDescription = await this.GetSystemDescriptionAsync(chatSession!, userId, contextId);
+
+        // Build the agent with memory plugin
+        var agent = await this.CreateAgentAsync(systemDescription, chatId, userId, contextId, cancellationToken);
+
+        // Build chat history from previous messages
+        var chatHistory = await this.BuildChatHistoryAsync(chatId, cancellationToken);
+
+        // Add the current user message with optional images
+        await this.UpdateBotResponseStatusOnClientAsync(chatId, "Processing message", cancellationToken);
+        var userContent = this.CreateUserMessageContent(message, images);
+        chatHistory.Add(userContent);
+
+        // Stream the agent response
+        await this.UpdateBotResponseStatusOnClientAsync(chatId, "Generating response", cancellationToken);
+        var botMessage = await this.StreamAgentResponseAsync(agent, chatHistory, chatId, userId, cancellationToken);
+
+        // Save the bot response
+        await this.UpdateBotResponseStatusOnClientAsync(chatId, "Saving response", cancellationToken);
+        await this._chatMessageRepository.UpsertAsync(botMessage);
+
+        this._logger.LogInformation(
+            "ChatCopilotAgent.ChatAsync completed for chat {ChatId}, response length: {Length}",
+            chatId, botMessage.Content.Length);
+
+        return botMessage;
+    }
+
+    private async Task<ChatCompletionAgent> CreateAgentAsync(
+        string systemDescription,
+        string chatId,
+        string userId,
+        string contextId,
+        CancellationToken cancellationToken)
+    {
+        // Clone the kernel and add the memory plugin
+        var agentKernel = this._kernel.Clone();
+        agentKernel.ImportPluginFromObject(this._memoryPlugin, "Memory");
+
+        // Build agent instructions that include context for tool usage
+        var instructions = BuildAgentInstructions(systemDescription, chatId, userId, contextId);
+
+        // Create the ChatCompletionAgent
+#pragma warning disable SKEXP0110 // Type is for evaluation purposes only
+        var agent = new ChatCompletionAgent
+        {
+            Name = "ChatCopilot",
+            Instructions = instructions,
+            Kernel = agentKernel,
+            Arguments = new KernelArguments(
+                new OpenAIPromptExecutionSettings
+                {
+                    MaxTokens = this._promptOptions.ResponseTokenLimit,
+                    Temperature = this._promptOptions.ResponseTemperature,
+                    TopP = this._promptOptions.ResponseTopP,
+                    FunctionChoiceBehavior = FunctionChoiceBehavior.Auto()
+                })
+        };
+#pragma warning restore SKEXP0110
+
+        return agent;
+    }
+
+    private string BuildAgentInstructions(string systemDescription, string chatId, string userId, string contextId)
+    {
+        return $"""
+            {systemDescription}
+
+            You are a helpful AI assistant. When answering questions:
+
+            1. If the user's question might benefit from context from previous conversations, documents,
+               or video transcripts, use the Memory.SearchMemories tool to find relevant information.
+               Pass the following parameters:
+               - query: A search query describing what information you need
+               - chatId: {chatId}
+               - userId: {userId}
+               - contextId: {contextId}
+
+            2. If you find relevant memories or documents, incorporate that information into your response
+               and cite sources when appropriate.
+
+            3. If no relevant memories are found, answer based on your general knowledge.
+
+            4. Use the Memory.GetCurrentDateTime tool if you need the current date and time.
+
+            Current date: {DateTime.Now:yyyy-MM-dd}
+            Knowledge cutoff: {this._promptOptions.KnowledgeCutoffDate}
+            """;
+    }
+
+    private async Task<ChatHistory> BuildChatHistoryAsync(string chatId, CancellationToken cancellationToken)
+    {
+        var chatHistory = new ChatHistory();
+        var messages = await this._chatMessageRepository.FindByChatIdAsync(chatId, 0, 50);
+
+        // Add messages in chronological order (oldest first), excluding the most recent (current) message
+        foreach (var msg in messages.Reverse().SkipLast(1))
+        {
+            if (msg.Type == CopilotChatMessage.ChatMessageType.Document)
+            {
+                continue;
+            }
+
+            if (msg.AuthorRole == CopilotChatMessage.AuthorRoles.Bot)
+            {
+                chatHistory.AddAssistantMessage(msg.Content);
+            }
+            else
+            {
+                chatHistory.AddUserMessage(msg.Content);
+            }
+        }
+
+        return chatHistory;
+    }
+
+    private ChatMessageContent CreateUserMessageContent(string message, List<ImageReference>? images)
+    {
+        if (images == null || images.Count == 0)
+        {
+            return new ChatMessageContent(AuthorRole.User, message);
+        }
+
+        // Create multimodal content with text and images
+        var contentItems = new ChatMessageContentItemCollection
+        {
+            new TextContent(message)
+        };
+
+        foreach (var image in images)
+        {
+            if (string.IsNullOrEmpty(image.Url))
+            {
+                continue;
+            }
+
+            try
+            {
+                if (image.Url.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+                {
+                    var commaIndex = image.Url.IndexOf(',');
+                    if (commaIndex > 0)
+                    {
+                        var mimeType = image.MimeType;
+                        if (string.IsNullOrEmpty(mimeType))
+                        {
+                            var headerPart = image.Url.Substring(5, commaIndex - 5);
+                            var semiIndex = headerPart.IndexOf(';');
+                            mimeType = semiIndex > 0 ? headerPart.Substring(0, semiIndex) : headerPart;
+                        }
+
+                        var base64Data = image.Url.Substring(commaIndex + 1);
+                        var imageBytes = Convert.FromBase64String(base64Data);
+                        contentItems.Add(new ImageContent(imageBytes, mimeType));
+                    }
+                }
+                else
+                {
+                    contentItems.Add(new ImageContent(new Uri(image.Url)));
+                }
+            }
+            catch (Exception ex)
+            {
+                this._logger.LogWarning(ex, "Failed to process image: {Url}", image.Url);
+            }
+        }
+
+        return new ChatMessageContent(AuthorRole.User, contentItems);
+    }
+
+    private async Task<CopilotChatMessage> StreamAgentResponseAsync(
+        ChatCompletionAgent agent,
+        ChatHistory chatHistory,
+        string chatId,
+        string userId,
+        CancellationToken cancellationToken)
+    {
+        // Create the bot message to stream to
+        var botMessage = CopilotChatMessage.CreateBotResponseMessage(
+            chatId,
+            string.Empty,
+            "Agent Framework PoC",
+            this._memoryPlugin.LastCitationMap.Values,
+            null);
+
+        // Send initial message to client
+        await this._messageRelayHubContext.Clients.Group(chatId)
+            .SendAsync("ReceiveMessage", chatId, userId, botMessage, cancellationToken);
+
+#pragma warning disable SKEXP0110 // Type is for evaluation purposes only
+        // Stream the response - InvokeStreamingAsync returns StreamingChatMessageContent
+        await foreach (StreamingChatMessageContent streamingContent in agent.InvokeStreamingAsync(chatHistory, cancellationToken: cancellationToken))
+        {
+            if (streamingContent.Content != null)
+            {
+                botMessage.Content += streamingContent.Content;
+                await this._messageRelayHubContext.Clients.Group(chatId)
+                    .SendAsync("ReceiveMessageUpdate", botMessage, cancellationToken);
+            }
+        }
+#pragma warning restore SKEXP0110
+
+        // Update citations from memory plugin after response is complete
+        if (this._memoryPlugin.LastCitationMap.Count > 0)
+        {
+            botMessage.Citations = this._memoryPlugin.LastCitationMap.Values.ToList();
+        }
+
+        // Send final update
+        await this._messageRelayHubContext.Clients.Group(chatId)
+            .SendAsync("ReceiveMessageUpdate", botMessage, cancellationToken);
+
+        return botMessage;
+    }
+
+    private async Task<string> GetSystemDescriptionAsync(ChatSession chatSession, string userId, string contextId)
+    {
+        // Try kernel-specific system description first
+        var userKernelConfig = await this._userKernelConfigRepository.GetConfigAsync(userId, contextId);
+
+        if (!string.IsNullOrEmpty(userKernelConfig?.SafeSystemDescription))
+        {
+            return userKernelConfig.SafeSystemDescription;
+        }
+
+        // Fall back to chat session system description
+        return chatSession.SafeSystemDescription;
+    }
+
+    private async Task<CopilotChatMessage> SaveUserMessageAsync(
+        string message,
+        string userId,
+        string userName,
+        string chatId,
+        CancellationToken cancellationToken)
+    {
+        var chatMessage = new CopilotChatMessage(
+            userId,
+            userName,
+            chatId,
+            message,
+            string.Empty,
+            null,
+            CopilotChatMessage.AuthorRoles.User,
+            CopilotChatMessage.ChatMessageType.Message);
+
+        await this._chatMessageRepository.CreateAsync(chatMessage);
+        return chatMessage;
+    }
+
+    private async Task UpdateBotResponseStatusOnClientAsync(
+        string chatId,
+        string status,
+        CancellationToken cancellationToken)
+    {
+        await this._messageRelayHubContext.Clients.Group(chatId)
+            .SendAsync("ReceiveBotResponseStatus", chatId, status, cancellationToken);
+    }
+}

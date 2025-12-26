@@ -18,6 +18,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Options;
 using Microsoft.Graph;
+using Microsoft.Kiota.Abstractions.Authentication;
 using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.Plugins.MsGraph;
 using Microsoft.SemanticKernel.Plugins.MsGraph.Connectors;
@@ -286,8 +287,7 @@ public class ChatController : ControllerBase, IDisposable
     private Task RegisterMicrosoftGraphPlugins(Kernel kernel, string graphAuthHeader)
     {
         this._logger.LogInformation("Enabling Microsoft Graph plugin(s).");
-        BearerAuthenticationProvider authenticationProvider = new(() => Task.FromResult(graphAuthHeader));
-        GraphServiceClient graphServiceClient = this.CreateGraphServiceClient(authenticationProvider.GraphClientAuthenticateRequestAsync);
+        GraphServiceClient graphServiceClient = this.CreateGraphServiceClient(() => Task.FromResult(graphAuthHeader));
 
         kernel.ImportPluginFromObject(new TaskListPlugin(new MicrosoftToDoConnector(graphServiceClient)), "todo");
         kernel.ImportPluginFromObject(new CalendarPlugin(new OutlookCalendarConnector(graphServiceClient)), "calendar");
@@ -307,20 +307,21 @@ public class ChatController : ControllerBase, IDisposable
     /// <summary>
     /// Create a Microsoft Graph service client.
     /// </summary>
-    /// <param name="authenticateRequestAsyncDelegate">The delegate to authenticate the request.</param>
-    private GraphServiceClient CreateGraphServiceClient(AuthenticateRequestAsyncDelegate authenticateRequestAsyncDelegate)
+    /// <param name="tokenDelegate">The delegate to retrieve the bearer token.</param>
+    private GraphServiceClient CreateGraphServiceClient(Func<Task<string>> tokenDelegate)
     {
         MsGraphClientLoggingHandler graphLoggingHandler = new(this._logger);
         this._disposables.Add(graphLoggingHandler);
 
+        var authProvider = new DelegateAuthenticationProvider(tokenDelegate);
         IList<DelegatingHandler> graphMiddlewareHandlers =
-            GraphClientFactory.CreateDefaultHandlers(new DelegateAuthenticationProvider(authenticateRequestAsyncDelegate));
+            GraphClientFactory.CreateDefaultHandlers();
         graphMiddlewareHandlers.Add(graphLoggingHandler);
 
         HttpClient graphHttpClient = GraphClientFactory.Create(graphMiddlewareHandlers);
         this._disposables.Add(graphHttpClient);
 
-        GraphServiceClient graphServiceClient = new(graphHttpClient);
+        GraphServiceClient graphServiceClient = new(graphHttpClient, authProvider);
         return graphServiceClient;
     }
 
@@ -416,6 +417,7 @@ public class ChatController : ControllerBase, IDisposable
         const string UserNameKey = "userName";
         const string ChatIdKey = "chatId";
         const string MessageKey = "message";
+        const string ImagesKey = "images";
 
         var contextVariables = new KernelArguments();
         foreach (var variable in ask.Variables)
@@ -427,6 +429,12 @@ public class ChatController : ControllerBase, IDisposable
         contextVariables[UserNameKey] = authInfo.Name;
         contextVariables[ChatIdKey] = chatId;
         contextVariables[MessageKey] = ask.Input;
+
+        // Pass images for multimodal support (serialized as JSON)
+        if (ask.Images?.Count > 0)
+        {
+            contextVariables[ImagesKey] = JsonSerializer.Serialize(ask.Images);
+        }
 
         return contextVariables;
     }
@@ -486,6 +494,48 @@ public class BasicAuthenticationProvider
         // Base64 encode
         string encodedContent = Convert.ToBase64String(Encoding.UTF8.GetBytes(await this._credentialsDelegate().ConfigureAwait(false)));
         request.Headers.Authorization = new AuthenticationHeaderValue("Basic", encodedContent);
+    }
+}
+
+/// <summary>
+/// Delegate for authenticating HTTP requests.
+/// This delegate was previously provided by Microsoft.SemanticKernel.Plugins.MsGraph.Connectors.Client
+/// but was removed in newer versions. Defined locally for backward compatibility.
+/// </summary>
+public delegate Task AuthenticateRequestAsyncDelegate(HttpRequestMessage request);
+
+/// <summary>
+/// Provides authentication for HTTP requests using a delegate.
+/// This class was previously provided by Microsoft.Graph SDK v4.x but was removed in v5.x.
+/// Updated to implement Kiota-based IAuthenticationProvider for SDK v5.x compatibility.
+/// </summary>
+public class DelegateAuthenticationProvider : IAuthenticationProvider
+{
+    private readonly Func<Task<string>> _tokenDelegate;
+
+    /// <summary>
+    /// Creates an instance of the <see cref="DelegateAuthenticationProvider"/> class.
+    /// </summary>
+    /// <param name="tokenDelegate">Delegate to retrieve the bearer token.</param>
+    public DelegateAuthenticationProvider(Func<Task<string>> tokenDelegate)
+    {
+        this._tokenDelegate = tokenDelegate ?? throw new ArgumentNullException(nameof(tokenDelegate));
+    }
+
+    /// <summary>
+    /// Authenticates the specified request using the Kiota RequestInformation model.
+    /// </summary>
+    /// <param name="request">The request information to authenticate.</param>
+    /// <param name="additionalAuthenticationContext">Additional authentication context (unused).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that represents the asynchronous operation.</returns>
+    public async Task AuthenticateRequestAsync(
+        Microsoft.Kiota.Abstractions.RequestInformation request,
+        Dictionary<string, object>? additionalAuthenticationContext = null,
+        CancellationToken cancellationToken = default)
+    {
+        var token = await this._tokenDelegate().ConfigureAwait(false);
+        request.Headers.Add("Authorization", $"Bearer {token}");
     }
 }
 
