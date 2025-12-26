@@ -32,6 +32,10 @@
     <PackageVersion Include="Microsoft.SemanticKernel" Version="1.68.0" />
     <PackageVersion Include="Microsoft.SemanticKernel.Abstractions" Version="1.68.0" />
   </ItemGroup>
+  <!-- Semantic Kernel Agents - Added for Phase 4 Agent Framework PoC -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.SemanticKernel.Agents.Core" Version="1.68.0" />
+  </ItemGroup>
   <!-- Semantic Kernel Connectors -->
   <ItemGroup>
     <PackageVersion Include="Microsoft.SemanticKernel.Connectors.AzureAISearch" Version="1.65.0-preview" />
