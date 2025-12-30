@@ -39,7 +39,12 @@
   <!-- Semantic Kernel Connectors -->
   <ItemGroup>
     <PackageVersion Include="Microsoft.SemanticKernel.Connectors.AzureAISearch" Version="1.65.0-preview" />
+    <PackageVersion Include="Microsoft.SemanticKernel.Connectors.Google" Version="1.65.0-preview" />
     <PackageVersion Include="Microsoft.SemanticKernel.Connectors.Qdrant" Version="1.65.0-preview" />
+  </ItemGroup>
+  <!-- Third-party AI Provider SDKs (for providers without official SK connectors) -->
+  <ItemGroup>
+    <PackageVersion Include="Anthropic.SDK" Version="5.8.0" />
   </ItemGroup>
   <!-- Semantic Kernel Plugins -->
   <ItemGroup>

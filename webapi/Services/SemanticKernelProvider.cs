@@ -1,21 +1,27 @@
-﻿// Copyright (c) Microsoft. All rights reserved.
+// Copyright (c) Microsoft. All rights reserved.
 
 using CopilotChat.WebApi.Models.Kernel;
+using CopilotChat.WebApi.Options;
 using Microsoft.Extensions.Options;
 using Microsoft.KernelMemory;
 using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.Connectors.OpenAI;
+using OpenAI;
+
+#pragma warning disable SKEXP0070 // Google AI connector is experimental
 
 namespace CopilotChat.WebApi.Services;
 
 /// <summary>
 /// Provider for creating and configuring Semantic Kernel instances.
+/// Supports multiple AI providers: OpenAI, Azure OpenAI, Google Gemini, Anthropic Claude, and xAI Grok.
 /// </summary>
 public sealed class SemanticKernelProvider
 {
     private readonly IServiceProvider _serviceProvider;
     private readonly IConfiguration _configuration;
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ILogger<SemanticKernelProvider> _logger;
     private readonly Kernel _defaultKernel;
 
     /// <summary>
@@ -24,11 +30,17 @@ public sealed class SemanticKernelProvider
     /// <param name="serviceProvider">The service provider.</param>
     /// <param name="configuration">The configuration.</param>
     /// <param name="httpClientFactory">The HTTP client factory.</param>
-    public SemanticKernelProvider(IServiceProvider serviceProvider, IConfiguration configuration, IHttpClientFactory httpClientFactory)
+    /// <param name="logger">The logger.</param>
+    public SemanticKernelProvider(
+        IServiceProvider serviceProvider,
+        IConfiguration configuration,
+        IHttpClientFactory httpClientFactory,
+        ILogger<SemanticKernelProvider> logger)
     {
         this._serviceProvider = serviceProvider;
         this._configuration = configuration;
         this._httpClientFactory = httpClientFactory;
+        this._logger = logger;
         this._defaultKernel = InitializeCompletionKernel(null);
     }
 
@@ -68,6 +80,8 @@ public sealed class SemanticKernelProvider
             ? kernelConfig.CompletionOptions.Provider
             : memoryOptions.TextGeneratorType;
 
+        this._logger.LogDebug("Initializing kernel with provider: {Provider}", selectedProvider);
+
         switch (selectedProvider)
         {
             case string x when x.Equals("AzureOpenAI", StringComparison.OrdinalIgnoreCase):
@@ -79,8 +93,24 @@ public sealed class SemanticKernelProvider
                 RegisterOpenAIService(builder, kernelConfig, memoryOptions);
                 break;
 
+            case string x when x.Equals("Google", StringComparison.OrdinalIgnoreCase):
+            case string y when y.Equals("GoogleAI", StringComparison.OrdinalIgnoreCase):
+            case string z when z.Equals("Gemini", StringComparison.OrdinalIgnoreCase):
+                RegisterGoogleAIService(builder, kernelConfig);
+                break;
+
+            case string x when x.Equals("Anthropic", StringComparison.OrdinalIgnoreCase):
+            case string y when y.Equals("Claude", StringComparison.OrdinalIgnoreCase):
+                RegisterAnthropicService(builder, kernelConfig);
+                break;
+
+            case string x when x.Equals("xAI", StringComparison.OrdinalIgnoreCase):
+            case string y when y.Equals("Grok", StringComparison.OrdinalIgnoreCase):
+                RegisterXAIService(builder, kernelConfig);
+                break;
+
             default:
-                throw new ArgumentException($"Invalid provider '{selectedProvider}'. Supported providers are 'OpenAI' and 'AzureOpenAI'.");
+                throw new ArgumentException($"Invalid provider '{selectedProvider}'. Supported providers are 'OpenAI', 'AzureOpenAI', 'Google', 'Anthropic', and 'xAI'.");
         }
 
         return builder.Build();
@@ -102,6 +132,8 @@ public sealed class SemanticKernelProvider
         {
             openAiModelId = "gpt-4o"; // Default to gpt-4o if not specified
         }
+
+        this._logger.LogDebug("Registering OpenAI service with model: {ModelId}", openAiModelId);
 
 #pragma warning disable CA2000 // No need to dispose of HttpClient instances from IHttpClientFactory
         builder.AddOpenAIChatCompletion(
@@ -130,6 +162,8 @@ public sealed class SemanticKernelProvider
             modelId = "gpt-4"; // Default to gpt-4 if not specified
         }
 
+        this._logger.LogDebug("Registering Azure OpenAI service with model: {ModelId}", modelId);
+
 #pragma warning disable CA2000 // No need to dispose of HttpClient instances from IHttpClientFactory
         builder.AddAzureOpenAIChatCompletion(
             modelId,
@@ -137,6 +171,120 @@ public sealed class SemanticKernelProvider
             apiKey,
             serviceId: "azure-completion",
             httpClient: this._httpClientFactory.CreateClient());
+#pragma warning restore CA2000
+    }
+
+    /// <summary>
+    /// Register Google AI (Gemini) chat completion service.
+    /// </summary>
+    private void RegisterGoogleAIService(IKernelBuilder builder, UserKernelConfig kernelConfig)
+    {
+        // Get Google AI options from configuration
+        var googleOptions = this._configuration.GetSection(GoogleAIOptions.PropertyName).Get<GoogleAIOptions>()
+            ?? new GoogleAIOptions();
+
+        // Apply user-specific overrides if available
+        var modelId = kernelConfig.CompletionOptions?.ModelId ?? googleOptions.TextModel;
+        var apiKey = kernelConfig.ApiKeys.TryGetValue("Google", out var key) ? key : googleOptions.ApiKey;
+
+        // Ensure we have a valid model ID
+        if (string.IsNullOrWhiteSpace(modelId))
+        {
+            modelId = "gemini-1.5-pro"; // Default to gemini-1.5-pro if not specified
+        }
+
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            throw new InvalidOperationException("Google AI API key is required but not configured. Set it in appsettings.json under GoogleAI:ApiKey or provide a user API key.");
+        }
+
+        this._logger.LogDebug("Registering Google AI service with model: {ModelId}", modelId);
+
+#pragma warning disable CA2000 // No need to dispose of HttpClient instances from IHttpClientFactory
+        builder.AddGoogleAIGeminiChatCompletion(
+            modelId: modelId,
+            apiKey: apiKey,
+            serviceId: "google-completion",
+            httpClient: this._httpClientFactory.CreateClient());
+#pragma warning restore CA2000
+    }
+
+    /// <summary>
+    /// Register Anthropic (Claude) chat completion service.
+    /// Note: Anthropic doesn't have an official Semantic Kernel connector, so we use a custom service.
+    /// </summary>
+    private void RegisterAnthropicService(IKernelBuilder builder, UserKernelConfig kernelConfig)
+    {
+        // Get Anthropic options from configuration
+        var anthropicOptions = this._configuration.GetSection(AnthropicOptions.PropertyName).Get<AnthropicOptions>()
+            ?? new AnthropicOptions();
+
+        // Apply user-specific overrides if available
+        var modelId = kernelConfig.CompletionOptions?.ModelId ?? anthropicOptions.TextModel;
+        var apiKey = kernelConfig.ApiKeys.TryGetValue("Anthropic", out var key) ? key : anthropicOptions.ApiKey;
+
+        // Ensure we have a valid model ID
+        if (string.IsNullOrWhiteSpace(modelId))
+        {
+            modelId = "claude-sonnet-4-5-20250929"; // Default to Claude 4.5 Sonnet
+        }
+
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            throw new InvalidOperationException("Anthropic API key is required but not configured. Set it in appsettings.json under Anthropic:ApiKey or provide a user API key.");
+        }
+
+        this._logger.LogDebug("Registering Anthropic service with model: {ModelId}", modelId);
+
+        // Register the custom Anthropic chat completion service
+        builder.Services.AddSingleton<Microsoft.SemanticKernel.ChatCompletion.IChatCompletionService>(sp =>
+            new AnthropicChatCompletionService(
+                modelId: modelId,
+                apiKey: apiKey,
+                httpClientFactory: this._httpClientFactory,
+                logger: sp.GetService<ILogger<AnthropicChatCompletionService>>()));
+    }
+
+    /// <summary>
+    /// Register xAI (Grok) chat completion service.
+    /// xAI's API is compatible with OpenAI's API format, so we use the OpenAI connector with a custom base URL.
+    /// </summary>
+    private void RegisterXAIService(IKernelBuilder builder, UserKernelConfig kernelConfig)
+    {
+        // Get xAI options from configuration
+        var xaiOptions = this._configuration.GetSection(XAIOptions.PropertyName).Get<XAIOptions>()
+            ?? new XAIOptions();
+
+        // Apply user-specific overrides if available
+        var modelId = kernelConfig.CompletionOptions?.ModelId ?? xaiOptions.TextModel;
+        var apiKey = kernelConfig.ApiKeys.TryGetValue("xAI", out var key) ? key : xaiOptions.ApiKey;
+        var baseUrl = xaiOptions.BaseUrl;
+
+        // Ensure we have a valid model ID
+        if (string.IsNullOrWhiteSpace(modelId))
+        {
+            modelId = "grok-beta"; // Default to grok-beta
+        }
+
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            throw new InvalidOperationException("xAI API key is required but not configured. Set it in appsettings.json under XAI:ApiKey or provide a user API key.");
+        }
+
+        this._logger.LogDebug("Registering xAI service with model: {ModelId} and base URL: {BaseUrl}", modelId, baseUrl);
+
+#pragma warning disable CA2000 // No need to dispose of HttpClient instances from IHttpClientFactory
+        // Create an OpenAI client configured for xAI's endpoint
+        var openAIClientOptions = new OpenAIClientOptions
+        {
+            Endpoint = new Uri(baseUrl)
+        };
+        var openAIClient = new OpenAIClient(new System.ClientModel.ApiKeyCredential(apiKey), openAIClientOptions);
+
+        builder.AddOpenAIChatCompletion(
+            modelId: modelId,
+            openAIClient: openAIClient,
+            serviceId: "xai-completion");
 #pragma warning restore CA2000
     }
 
@@ -155,10 +303,10 @@ public sealed class SemanticKernelProvider
             userConfig.EmbeddingOptions ??= new LLMOptions();
             userConfig.EnabledPlugins ??= new List<string>();
             userConfig.ApiKeys ??= new Dictionary<string, string>();
-            
+
             return userConfig;
         }
-        
+
         // Otherwise create a default config
         return new UserKernelConfig
         {

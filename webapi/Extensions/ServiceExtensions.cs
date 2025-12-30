@@ -58,6 +58,11 @@ public static class CopilotChatServiceExtensions
         // Available models configuration
         AddOptions<AvailableModelsOptions>(AvailableModelsOptions.PropertyName);
 
+        // AI Provider configurations
+        AddOptions<GoogleAIOptions>(GoogleAIOptions.PropertyName);
+        AddOptions<AnthropicOptions>(AnthropicOptions.PropertyName);
+        AddOptions<XAIOptions>(XAIOptions.PropertyName);
+
         return services;
 
         void AddOptions<TOptions>(string propertyName)
@@ -353,6 +358,17 @@ public static class CopilotChatServiceExtensions
             default:
                 throw new InvalidOperationException($"Invalid authentication type '{config.Type}'.");
         }
+
+        return services;
+    }
+
+    /// <summary>
+    /// Add services for retrieving user API keys from the rag-widget API service.
+    /// </summary>
+    public static IServiceCollection AddUserApiKeyServices(this IServiceCollection services)
+    {
+        // Register the user API key retrieval service
+        services.AddSingleton<IUserApiKeyRetrievalService, UserApiKeyRetrievalService>();
 
         return services;
     }

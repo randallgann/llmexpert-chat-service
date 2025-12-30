@@ -20,6 +20,7 @@ public class KernelManager : IKernelManager
     private readonly IUserKernelConfigRepository _configRepository;
     private readonly SemanticKernelProvider _semanticKernelProvider;
     private readonly QdrantCollectionManager _qdrantCollectionManager;
+    private readonly IUserApiKeyRetrievalService _userApiKeyService;
 
     /// <summary>
     /// Initializes a new instance of the KernelManager class.
@@ -29,18 +30,21 @@ public class KernelManager : IKernelManager
     /// <param name="configRepository">The user kernel config repository.</param>
     /// <param name="semanticKernelProvider">The semantic kernel provider.</param>
     /// <param name="qdrantCollectionManager">The Qdrant collection manager.</param>
+    /// <param name="userApiKeyService">The user API key retrieval service.</param>
     public KernelManager(
         ILogger<KernelManager> logger,
         IServiceProvider serviceProvider,
         IUserKernelConfigRepository configRepository,
         SemanticKernelProvider semanticKernelProvider,
-        QdrantCollectionManager qdrantCollectionManager)
+        QdrantCollectionManager qdrantCollectionManager,
+        IUserApiKeyRetrievalService userApiKeyService)
     {
         this._logger = logger;
         this._serviceProvider = serviceProvider;
         this._configRepository = configRepository;
         this._semanticKernelProvider = semanticKernelProvider;
         this._qdrantCollectionManager = qdrantCollectionManager;
+        this._userApiKeyService = userApiKeyService;
     }
 
     /// <inheritdoc/>
@@ -182,7 +186,10 @@ public class KernelManager : IKernelManager
         {
             userConfig = await this.CreateDefaultUserConfigAsync(userId, contextId, contextName);
         }
-        
+
+        // Fetch user API keys from the api-service based on the selected provider
+        await this.PopulateUserApiKeysAsync(userId, userConfig);
+
         // Create a kernel for the user
         Kernel kernel;
         this._logger.LogInformation("Creating kernel for user {UserId} with context {ContextId} using configuration", userId, contextId);
@@ -281,10 +288,72 @@ public class KernelManager : IKernelManager
         // Apply any context-specific settings
         if (config.ContextSettings.Count > 0)
         {
-            this._logger.LogInformation("Applying context-specific settings for user {UserId} with context {ContextId}", 
+            this._logger.LogInformation("Applying context-specific settings for user {UserId} with context {ContextId}",
                 config.UserId, config.ContextId);
-            
+
             // Apply context-specific settings (e.g., for a YouTube channel)
+        }
+    }
+
+    /// <summary>
+    /// Populate user API keys from the api-service based on the selected provider.
+    /// </summary>
+    /// <param name="userId">The user ID.</param>
+    /// <param name="userConfig">The user kernel configuration to populate.</param>
+    private async Task PopulateUserApiKeysAsync(string userId, UserKernelConfig userConfig)
+    {
+        var provider = userConfig.CompletionOptions?.Provider;
+        if (string.IsNullOrEmpty(provider))
+        {
+            this._logger.LogDebug("No provider specified in user config, skipping API key retrieval");
+            return;
+        }
+
+        // Normalize provider name to match what the api-service expects
+        var normalizedProvider = provider.ToLowerInvariant() switch
+        {
+            "anthropic" or "claude" => "anthropic",
+            "google" or "googleai" or "gemini" => "google",
+            "xai" or "grok" => "xai",
+            "openai" => "openai",
+            "azureopenai" or "azureopenaitext" => null, // Azure uses service config, not user keys
+            _ => null
+        };
+
+        if (string.IsNullOrEmpty(normalizedProvider))
+        {
+            this._logger.LogDebug("Provider {Provider} does not require user API key retrieval", provider);
+            return;
+        }
+
+        // Check if we already have an API key for this provider
+        var providerKey = provider switch
+        {
+            var p when p.Equals("Anthropic", StringComparison.OrdinalIgnoreCase) || p.Equals("Claude", StringComparison.OrdinalIgnoreCase) => "Anthropic",
+            var p when p.Equals("Google", StringComparison.OrdinalIgnoreCase) || p.Equals("GoogleAI", StringComparison.OrdinalIgnoreCase) || p.Equals("Gemini", StringComparison.OrdinalIgnoreCase) => "Google",
+            var p when p.Equals("xAI", StringComparison.OrdinalIgnoreCase) || p.Equals("Grok", StringComparison.OrdinalIgnoreCase) => "xAI",
+            var p when p.Equals("OpenAI", StringComparison.OrdinalIgnoreCase) => "OpenAI",
+            _ => provider
+        };
+
+        if (userConfig.ApiKeys.ContainsKey(providerKey) && !string.IsNullOrEmpty(userConfig.ApiKeys[providerKey]))
+        {
+            this._logger.LogDebug("User config already contains API key for provider {Provider}", providerKey);
+            return;
+        }
+
+        // Fetch the API key from the api-service
+        this._logger.LogDebug("Fetching API key for user {UserId} and provider {Provider}", userId, normalizedProvider);
+        var apiKey = await this._userApiKeyService.GetUserApiKeyAsync(userId, normalizedProvider);
+
+        if (!string.IsNullOrEmpty(apiKey))
+        {
+            userConfig.ApiKeys[providerKey] = apiKey;
+            this._logger.LogInformation("Successfully retrieved and set API key for user {UserId} and provider {Provider}", userId, providerKey);
+        }
+        else
+        {
+            this._logger.LogWarning("No API key found for user {UserId} and provider {Provider}", userId, normalizedProvider);
         }
     }
 }
