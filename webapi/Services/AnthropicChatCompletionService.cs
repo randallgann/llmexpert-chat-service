@@ -146,18 +146,24 @@ public sealed class AnthropicChatCompletionService : IChatCompletionService
 
     /// <summary>
     /// Convert Semantic Kernel ChatHistory to Anthropic message format.
+    /// Concatenates all system messages into a single system prompt since Anthropic
+    /// only supports one system message, but the ChatPlugin adds multiple (system description,
+    /// audience, user intent, memories).
     /// </summary>
     private static (string? SystemMessage, List<Message> Messages) ConvertChatHistory(ChatHistory chatHistory)
     {
-        string? systemMessage = null;
+        var systemMessages = new List<string>();
         var messages = new List<Message>();
 
         foreach (var message in chatHistory)
         {
             if (message.Role == AuthorRole.System)
             {
-                // Anthropic handles system messages separately
-                systemMessage = message.Content;
+                // Collect all system messages to concatenate them
+                if (!string.IsNullOrEmpty(message.Content))
+                {
+                    systemMessages.Add(message.Content);
+                }
                 continue;
             }
 
@@ -165,7 +171,12 @@ public sealed class AnthropicChatCompletionService : IChatCompletionService
             messages.Add(new Message(role, message.Content ?? string.Empty));
         }
 
-        return (systemMessage, messages);
+        // Combine all system messages with double newlines to preserve structure
+        var combinedSystemMessage = systemMessages.Count > 0
+            ? string.Join("\n\n", systemMessages)
+            : null;
+
+        return (combinedSystemMessage, messages);
     }
 
     /// <summary>
