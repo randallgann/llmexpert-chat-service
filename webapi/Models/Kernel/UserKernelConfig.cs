@@ -86,5 +86,5 @@ public class UserKernelConfig : IStorageEntity
     /// </summary>
     public string? SafeSystemDescription => this.SystemDescription?.Replace("TimeSkill", "TimePlugin", StringComparison.OrdinalIgnoreCase);
 
-    public string Partition => throw new NotImplementedException();
+    public string Partition => this.UserId;
 }
