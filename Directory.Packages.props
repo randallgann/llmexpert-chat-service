@@ -27,32 +27,30 @@
     <PackageVersion Include="Microsoft.Azure.Functions.Worker.Extensions.OpenApi" Version="1.5.1" />
     <PackageVersion Include="Microsoft.Azure.Functions.Worker.Sdk" Version="1.18.1" />
   </ItemGroup>
-  <!-- Semantic Kernel Core - Updated 2025-12-24 -->
+  <!-- Semantic Kernel Core - Updated 2026-02-25 to 1.72.0 -->
   <ItemGroup>
-    <PackageVersion Include="Microsoft.SemanticKernel" Version="1.68.0" />
-    <PackageVersion Include="Microsoft.SemanticKernel.Abstractions" Version="1.68.0" />
+    <PackageVersion Include="Microsoft.SemanticKernel" Version="1.72.0" />
+    <PackageVersion Include="Microsoft.SemanticKernel.Abstractions" Version="1.72.0" />
   </ItemGroup>
-  <!-- Semantic Kernel Agents - Added for Phase 4 Agent Framework PoC -->
+  <!-- Semantic Kernel Agents - Updated 2026-02-25 to 1.72.0 -->
   <ItemGroup>
-    <PackageVersion Include="Microsoft.SemanticKernel.Agents.Core" Version="1.68.0" />
+    <PackageVersion Include="Microsoft.SemanticKernel.Agents.Core" Version="1.72.0" />
   </ItemGroup>
-  <!-- Semantic Kernel Connectors -->
+  <!-- Semantic Kernel Connectors - Updated 2026-02-25 (no stable releases exist; preview/alpha accepted exception) -->
   <ItemGroup>
-    <PackageVersion Include="Microsoft.SemanticKernel.Connectors.AzureAISearch" Version="1.65.0-preview" />
-    <PackageVersion Include="Microsoft.SemanticKernel.Connectors.Google" Version="1.65.0-preview" />
-    <PackageVersion Include="Microsoft.SemanticKernel.Connectors.Qdrant" Version="1.65.0-preview" />
+    <PackageVersion Include="Microsoft.SemanticKernel.Connectors.AzureAISearch" Version="1.72.0-preview" />
+    <PackageVersion Include="Microsoft.SemanticKernel.Connectors.Google" Version="1.72.0-alpha" />
+    <PackageVersion Include="Microsoft.SemanticKernel.Connectors.Qdrant" Version="1.72.0-preview" />
   </ItemGroup>
   <!-- Third-party AI Provider SDKs (for providers without official SK connectors) -->
   <ItemGroup>
     <PackageVersion Include="Anthropic.SDK" Version="5.8.0" />
   </ItemGroup>
-  <!-- Semantic Kernel Plugins -->
+  <!-- Semantic Kernel Plugins - Updated 2026-02-25 (Plugins.Memory and Plugins.Web removed; unused) -->
   <ItemGroup>
-    <PackageVersion Include="Microsoft.SemanticKernel.Plugins.Core" Version="1.66.0-preview" />
-    <PackageVersion Include="Microsoft.SemanticKernel.Plugins.Memory" Version="1.65.0-alpha" />
-    <PackageVersion Include="Microsoft.SemanticKernel.Plugins.MsGraph" Version="1.65.0-alpha" />
-    <PackageVersion Include="Microsoft.SemanticKernel.Plugins.OpenApi" Version="1.65.0-alpha" />
-    <PackageVersion Include="Microsoft.SemanticKernel.Plugins.Web" Version="1.65.0-alpha" />
+    <PackageVersion Include="Microsoft.SemanticKernel.Plugins.Core" Version="1.72.0-preview" />
+    <PackageVersion Include="Microsoft.SemanticKernel.Plugins.MsGraph" Version="1.72.0-alpha" />
+    <PackageVersion Include="Microsoft.SemanticKernel.Plugins.OpenApi" Version="1.72.0" />
   </ItemGroup>
   <!-- Kernel Memory - Updated to latest compatible version -->
   <ItemGroup>

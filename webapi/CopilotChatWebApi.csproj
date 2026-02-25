@@ -29,10 +29,8 @@
     <PackageReference Include="Microsoft.SemanticKernel.Connectors.Qdrant" />
     <PackageReference Include="Anthropic.SDK" />
     <PackageReference Include="Microsoft.SemanticKernel.Plugins.Core" />
-    <PackageReference Include="Microsoft.SemanticKernel.Plugins.Memory" />
     <PackageReference Include="Microsoft.SemanticKernel.Plugins.MsGraph" />
     <PackageReference Include="Microsoft.SemanticKernel.Plugins.OpenApi" />
-    <PackageReference Include="Microsoft.SemanticKernel.Plugins.Web" />
     <PackageReference Include="SharpToken" />
     <PackageReference Include="Swashbuckle.AspNetCore" />
   </ItemGroup>
