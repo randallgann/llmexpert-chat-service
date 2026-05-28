@@ -1,5 +1,6 @@
 ﻿// Copyright (c) Microsoft. All rights reserved.
 
+using CopilotChat.WebApi.Filters;
 using CopilotChat.WebApi.Models.Kernel;
 using CopilotChat.WebApi.Options;
 using Microsoft.Extensions.Options;
@@ -67,6 +68,11 @@ public sealed class SemanticKernelProvider
         var builder = Kernel.CreateBuilder();
 
         builder.Services.AddLogging();
+
+        // Register SK filter pipeline (FLT-01, FLT-02, FLT-03)
+        builder.Services.AddSingleton<IFunctionInvocationFilter, FunctionInvocationLoggingFilter>();
+        builder.Services.AddSingleton<IPromptRenderFilter, PromptRenderLoggingFilter>();
+        builder.Services.AddSingleton<IAutoFunctionInvocationFilter, AutoFunctionInvocationLoggingFilter>();
 
         var memoryOptions = this._serviceProvider.GetRequiredService<IOptions<KernelMemoryConfig>>().Value;
 
