@@ -1,4 +1,4 @@
-// Copyright (c) Microsoft. All rights reserved.
+﻿// Copyright (c) Microsoft. All rights reserved.
 
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -130,7 +130,7 @@ public class ChatCopilotAgent
         agentKernel.ImportPluginFromObject(this._memoryPlugin, "Memory");
 
         // Build agent instructions that include context for tool usage
-        var instructions = BuildAgentInstructions(systemDescription, chatId, userId, contextId);
+        var instructions = this.BuildAgentInstructions(systemDescription, chatId, userId, contextId);
 
         // Create the ChatCompletionAgent
 #pragma warning disable SKEXP0110 // Type is for evaluation purposes only

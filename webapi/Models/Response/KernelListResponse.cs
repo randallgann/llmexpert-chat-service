@@ -1,4 +1,4 @@
-// Copyright (c) Microsoft. All rights reserved.
+﻿// Copyright (c) Microsoft. All rights reserved.
 
 namespace CopilotChat.WebApi.Models.Response;
 
@@ -11,7 +11,7 @@ public class KernelListResponse
     /// The total number of active kernels.
     /// </summary>
     public int TotalKernels { get; set; }
-    
+
     /// <summary>
     /// A list of active kernels.
     /// </summary>
@@ -27,17 +27,17 @@ public class KernelListItem
     /// The user ID associated with this kernel.
     /// </summary>
     public string UserId { get; set; } = string.Empty;
-    
+
     /// <summary>
     /// The context ID associated with this kernel.
     /// </summary>
     public string ContextId { get; set; } = string.Empty;
-    
+
     /// <summary>
     /// The time when this kernel was last accessed.
     /// </summary>
     public DateTime LastAccessTime { get; set; }
-    
+
     /// <summary>
     /// The age of this kernel (time since creation).
     /// </summary>

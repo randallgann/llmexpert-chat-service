@@ -98,7 +98,7 @@ public class KernelMemoryRetriever
         // Search for relevant memories.
         List<(Citation Citation, Citation.Partition Memory)> relevantMemories = new();
         List<Task> tasks = new();
-        
+
         // Search semantic memory collections (WorkingMemory, LongTermMemory, DocumentMemory)
         foreach (var memoryName in this._memoryNames)
         {
@@ -274,14 +274,14 @@ public class KernelMemoryRetriever
                 if (remainingToken - tokenCount > 0)
                 {
                     string? memoryName = null;
-                    
+
                     // Check if this is a memory with TagMemory (semantic memories)
                     if (result.Memory.Tags.TryGetValue(MemoryTags.TagMemory, out var tag) && tag.Count > 0)
                     {
                         memoryName = tag.Single()!;
                     }
                     // Check if this is transcript content (has content_type tag)
-                    else if (result.Memory.Tags.TryGetValue("content_type", out var contentTypeTag) && 
+                    else if (result.Memory.Tags.TryGetValue("content_type", out var contentTypeTag) &&
                              contentTypeTag.Count > 0 && contentTypeTag.Single() == "video_transcript")
                     {
                         memoryName = "TranscriptContent";

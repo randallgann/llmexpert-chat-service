@@ -1,4 +1,4 @@
-// Copyright (c) Microsoft. All rights reserved.
+﻿// Copyright (c) Microsoft. All rights reserved.
 
 using Google.Apis.Auth.OAuth2;
 using Google.Cloud.SecretManager.V1;

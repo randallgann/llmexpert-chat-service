@@ -1,4 +1,4 @@
-// Copyright (c) Microsoft. All rights reserved.
+﻿// Copyright (c) Microsoft. All rights reserved.
 
 using System.ComponentModel;
 using System.Text.Json;
@@ -96,13 +96,13 @@ public class AgentMemoryPlugin
             var tasks = new List<Task>();
             foreach (var memoryName in this._memoryNames)
             {
-                tasks.Add(SearchMemoryTypeAsync(memoryName, relevantMemories, chatSession!, userId, contextId, query, chatId));
+                tasks.Add(this.SearchMemoryTypeAsync(memoryName, relevantMemories, chatSession!, userId, contextId, query, chatId));
             }
 
             // Search transcript collection
             if (!string.IsNullOrEmpty(userId))
             {
-                tasks.Add(SearchTranscriptCollectionAsync(relevantMemories, userId, contextId, query));
+                tasks.Add(this.SearchTranscriptCollectionAsync(relevantMemories, userId, contextId, query));
             }
 
             await Task.WhenAll(tasks);
@@ -114,7 +114,7 @@ public class AgentMemoryPlugin
             }
 
             // Process and format memories
-            var (formattedMemories, citationMap) = ProcessAndFormatMemories(relevantMemories, chatSession!);
+            var (formattedMemories, citationMap) = this.ProcessAndFormatMemories(relevantMemories, chatSession!);
             this.LastCitationMap = citationMap;
 
             this._logger.LogInformation(
@@ -163,7 +163,7 @@ public class AgentMemoryPlugin
             var searchResult = await this._memoryClient.SearchMemoryAsync(
                 collectionName,
                 query,
-                CalculateRelevanceThreshold(memoryName, chatSession.MemoryBalance),
+                this.CalculateRelevanceThreshold(memoryName, chatSession.MemoryBalance),
                 chatId,
                 memoryName,
                 userId,

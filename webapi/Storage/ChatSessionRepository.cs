@@ -43,7 +43,7 @@ public class ChatSessionRepository : Repository<ChatSession>
     {
         // First, get all chat sessions for this user through the participants
         var participants = await this._participantRepository.FindByUserIdAsync(userId);
-        
+
         // Then filter by context ID
         var result = new List<ChatSession>();
         foreach (var participant in participants)
@@ -59,7 +59,7 @@ public class ChatSessionRepository : Repository<ChatSession>
                 }
             }
         }
-        
+
         return result;
     }
 }

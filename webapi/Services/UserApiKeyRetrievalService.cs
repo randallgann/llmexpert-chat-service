@@ -1,4 +1,4 @@
-// Copyright (c) Microsoft. All rights reserved.
+﻿// Copyright (c) Microsoft. All rights reserved.
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -149,7 +149,7 @@ public sealed class UserApiKeyRetrievalService : IUserApiKeyRetrievalService, ID
     /// <inheritdoc/>
     public async Task<bool> HasValidApiKeyAsync(string userId, string provider, CancellationToken cancellationToken = default)
     {
-        var apiKey = await GetUserApiKeyAsync(userId, provider, cancellationToken);
+        var apiKey = await this.GetUserApiKeyAsync(userId, provider, cancellationToken);
         return !string.IsNullOrEmpty(apiKey);
     }
 

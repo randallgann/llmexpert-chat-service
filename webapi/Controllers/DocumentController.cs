@@ -234,16 +234,16 @@ public class DocumentController : ControllerBase
             try
             {
                 using var stream = formFile.OpenReadStream();
-                
+
                 // Get user ID and determine collection name
                 string userId = this._authInfo.UserId;
                 string collectionName = this._promptOptions.MemoryIndexName;
-                
+
                 // Get the chat session to retrieve contextId
                 ChatSession? chatSession = null;
                 await this._chatSessionRepository.TryFindByIdAsync(chatId.ToString(), callback: v => chatSession = v);
                 string contextId = chatSession?.ContextId ?? "default";
-                
+
                 // Use user-specific collection if userId is available
                 if (!string.IsNullOrEmpty(userId))
                 {
@@ -252,7 +252,7 @@ public class DocumentController : ControllerBase
                     collectionName = this._qdrantCollectionManager.GetCollectionNameString(userId, contextId, "memory");
                     this._logger.LogInformation("Using user-specific collection {CollectionName} for document import", collectionName);
                 }
-                
+
                 await memoryClient.StoreDocumentAsync(
                     collectionName,
                     memorySource.Id,

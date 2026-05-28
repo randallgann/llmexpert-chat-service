@@ -1,4 +1,4 @@
-// Copyright (c) Microsoft. All rights reserved.
+﻿// Copyright (c) Microsoft. All rights reserved.
 
 namespace CopilotChat.WebApi.Services;
 
@@ -32,7 +32,7 @@ public interface IKernelManager
     /// </summary>
     /// <returns>A task that represents the asynchronous operation.</returns>
     Task ClearAllKernelsAsync();
-    
+
     /// <summary>
     /// Delete Qdrant collections for a user.
     /// </summary>

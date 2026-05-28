@@ -321,7 +321,7 @@ public static class CopilotChatServiceExtensions
 
         // Register the user kernel config repository with explicit instance
         services.AddSingleton<IUserKernelConfigRepository>(new UserKernelConfigRepository(userKernelConfigStorageContext));
-        
+
         // Register the Qdrant collection manager
         services.AddSingleton<QdrantCollectionManager>();
 

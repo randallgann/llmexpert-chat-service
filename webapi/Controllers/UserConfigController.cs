@@ -1,4 +1,4 @@
-// Copyright (c) Microsoft. All rights reserved.
+﻿// Copyright (c) Microsoft. All rights reserved.
 
 using CopilotChat.WebApi.Auth;
 using CopilotChat.WebApi.Models.Kernel;
@@ -56,7 +56,7 @@ public class UserConfigController : ControllerBase
     {
         var userId = this._authInfo.UserId;
         var config = await this._configRepository.GetConfigAsync(userId, contextId);
-        
+
         if (config == null)
         {
             // Return a default config if none exists
@@ -72,7 +72,7 @@ public class UserConfigController : ControllerBase
                 ContextSettings = new Dictionary<string, object>()
             };
         }
-        
+
         return this.Ok(config);
     }
 
@@ -87,7 +87,7 @@ public class UserConfigController : ControllerBase
     {
         var userId = this._authInfo.UserId;
         var configs = await this._configRepository.GetUserConfigsAsync(userId);
-        
+
         return this.Ok(configs);
     }
 
@@ -278,16 +278,16 @@ public class UserConfigController : ControllerBase
     public async Task<IActionResult> ResetUserConfigAsync([FromQuery] string? contextId = null)
     {
         var userId = this._authInfo.UserId;
-        
+
         // Delete the config for the specified context
         await this._configRepository.DeleteConfigAsync(userId, contextId);
-        
+
         // Release the current kernel for this context so a new one will be created with the default config
         await this._kernelManager.ReleaseUserKernelAsync(userId, contextId);
-        
-        this._logger.LogInformation("Reset kernel configuration for user {UserId} with context {ContextId}", 
+
+        this._logger.LogInformation("Reset kernel configuration for user {UserId} with context {ContextId}",
             userId, contextId ?? "default");
-        
+
         return this.Ok(new { success = true });
     }
 
@@ -301,15 +301,15 @@ public class UserConfigController : ControllerBase
     public async Task<IActionResult> ResetAllUserConfigsAsync()
     {
         var userId = this._authInfo.UserId;
-        
+
         // Delete all configs for this user
         await this._configRepository.DeleteAllUserConfigsAsync(userId);
-        
+
         // Release all kernels for this user
         await this._kernelManager.ReleaseUserKernelAsync(userId, null, true);
-        
+
         this._logger.LogInformation("Reset all kernel configurations for user {UserId}", userId);
-        
+
         return this.Ok(new { success = true });
     }
 
@@ -325,10 +325,11 @@ public class UserConfigController : ControllerBase
     {
         var userId = this._authInfo.UserId;
         var config = await this._configRepository.GetConfigAsync(userId, contextId);
-        
+
         var systemDescription = config?.SystemDescription;
-        
-        return this.Ok(new { 
+
+        return this.Ok(new
+        {
             contextId = contextId ?? "default",
             systemDescription = systemDescription,
             hasCustomSystemDescription = !string.IsNullOrEmpty(systemDescription)
@@ -348,7 +349,7 @@ public class UserConfigController : ControllerBase
     {
         var userId = this._authInfo.UserId;
         var contextId = request.ContextId ?? "default";
-        
+
         // Get existing config or create a new one
         var config = await this._configRepository.GetConfigAsync(userId, contextId);
         if (config == null)
@@ -366,21 +367,22 @@ public class UserConfigController : ControllerBase
                 ContextSettings = new Dictionary<string, object>()
             };
         }
-        
+
         // Update the system description
         config.SystemDescription = request.SystemDescription;
         config.UpdatedOn = DateTimeOffset.UtcNow;
-        
+
         // Save the config
         await this._configRepository.SaveConfigAsync(config);
-        
+
         // Release the current kernel so a new one will be created with the updated config
         await this._kernelManager.ReleaseUserKernelAsync(userId, contextId);
-        
-        this._logger.LogInformation("Updated system description for user {UserId} with context {ContextId}", 
+
+        this._logger.LogInformation("Updated system description for user {UserId} with context {ContextId}",
             userId, contextId);
-        
-        return this.Ok(new { 
+
+        return this.Ok(new
+        {
             contextId = contextId,
             systemDescription = config.SystemDescription,
             safeSystemDescription = config.SafeSystemDescription
@@ -399,7 +401,7 @@ public class UserConfigController : ControllerBase
     {
         var userId = this._authInfo.UserId;
         contextId ??= "default";
-        
+
         // Get existing config
         var config = await this._configRepository.GetConfigAsync(userId, contextId);
         if (config != null)
@@ -407,18 +409,19 @@ public class UserConfigController : ControllerBase
             // Clear the system description to use default
             config.SystemDescription = null;
             config.UpdatedOn = DateTimeOffset.UtcNow;
-            
+
             // Save the config
             await this._configRepository.SaveConfigAsync(config);
-            
+
             // Release the current kernel so a new one will be created with the default config
             await this._kernelManager.ReleaseUserKernelAsync(userId, contextId);
         }
-        
-        this._logger.LogInformation("Reset system description for user {UserId} with context {ContextId}", 
+
+        this._logger.LogInformation("Reset system description for user {UserId} with context {ContextId}",
             userId, contextId);
-        
-        return this.Ok(new { 
+
+        return this.Ok(new
+        {
             success = true,
             contextId = contextId,
             message = "System description reset to default"

@@ -39,14 +39,14 @@ public class PassThroughAuthenticationHandler : AuthenticationHandler<Authentica
         string userId = DefaultUserId;
         string userName = DefaultUserName;
 
-        if (Request.Headers.TryGetValue(UserIdHeaderName, out var userIdValues) &&
+        if (this.Request.Headers.TryGetValue(UserIdHeaderName, out var userIdValues) &&
             userIdValues.Count > 0 && !string.IsNullOrEmpty(userIdValues.FirstOrDefault()))
         {
             userId = userIdValues.FirstOrDefault()!;
             this.Logger.LogInformation("Using custom user ID from header: {UserId}", userId);
         }
 
-        if (Request.Headers.TryGetValue(UserNameHeaderName, out var userNameValues) &&
+        if (this.Request.Headers.TryGetValue(UserNameHeaderName, out var userNameValues) &&
             userNameValues.Count > 0 && !string.IsNullOrEmpty(userNameValues.FirstOrDefault()))
         {
             userName = userNameValues.FirstOrDefault()!;

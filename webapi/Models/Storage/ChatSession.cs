@@ -48,7 +48,7 @@ public class ChatSession : IStorageEntity
     /// A list of enabled plugins.
     /// </summary>
     public HashSet<string> EnabledPlugins { get; set; } = new();
-    
+
     /// <summary>
     /// The context ID associated with this chat (e.g., channelId for YouTube channels).
     /// </summary>

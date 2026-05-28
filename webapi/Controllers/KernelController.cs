@@ -1,4 +1,4 @@
-// Copyright (c) Microsoft. All rights reserved.
+﻿// Copyright (c) Microsoft. All rights reserved.
 
 using System.Collections.Concurrent;
 using System.Globalization;
@@ -51,11 +51,12 @@ public class KernelController : ControllerBase
     {
         try
         {
-            var userKernels = GetUserKernelsFromManager();
-            
+            var userKernels = this.GetUserKernelsFromManager();
+
             if (userKernels == null)
             {
-                return this.Ok(new KernelListResponse { 
+                return this.Ok(new KernelListResponse
+                {
                     TotalKernels = 0,
                     Kernels = new List<KernelListItem>()
                 });
@@ -100,26 +101,26 @@ public class KernelController : ControllerBase
         {
             var userId = this._authInfo.UserId;
             var kernel = await this._kernelManager.GetUserKernelAsync(userId, contextId, contextName);
-            
+
             if (kernel == null)
             {
                 return this.NotFound(new { error = $"No kernel found for user {userId} with context {contextId ?? "default"}" });
             }
 
-            var userKernelInfo = GetUserKernelInfoFromManager(userId, contextId);
+            var userKernelInfo = this.GetUserKernelInfoFromManager(userId, contextId);
             if (userKernelInfo == null)
             {
                 return this.NotFound(new { error = $"No kernel info found for user {userId} with context {contextId ?? "default"}" });
             }
 
-            var response = CreateKernelInfoResponse(kernel, userKernelInfo);
+            var response = this.CreateKernelInfoResponse(kernel, userKernelInfo);
             return this.Ok(response);
         }
         catch (Exception ex)
         {
-            this._logger.LogError(ex, "Error getting kernel info for user {UserId} with context {ContextId}", 
+            this._logger.LogError(ex, "Error getting kernel info for user {UserId} with context {ContextId}",
                 this._authInfo.UserId, contextId ?? "default");
-            return this.StatusCode(StatusCodes.Status500InternalServerError, 
+            return this.StatusCode(StatusCodes.Status500InternalServerError,
                 new { error = $"Failed to retrieve kernel info for context {contextId ?? "default"}" });
         }
     }
@@ -139,32 +140,32 @@ public class KernelController : ControllerBase
         try
         {
             // Ensure only the user themselves or an admin can access this
-            if (userId != this._authInfo.UserId && !IsAdminUser())
+            if (userId != this._authInfo.UserId && !this.IsAdminUser())
             {
                 return this.Forbid();
             }
 
             var kernel = await this._kernelManager.GetUserKernelAsync(userId, contextId);
-            
+
             if (kernel == null)
             {
                 return this.NotFound(new { error = $"No kernel found for user {userId} with context {contextId ?? "default"}" });
             }
 
-            var userKernelInfo = GetUserKernelInfoFromManager(userId, contextId);
+            var userKernelInfo = this.GetUserKernelInfoFromManager(userId, contextId);
             if (userKernelInfo == null)
             {
                 return this.NotFound(new { error = $"No kernel info found for user {userId} with context {contextId ?? "default"}" });
             }
 
-            var response = CreateKernelInfoResponse(kernel, userKernelInfo);
+            var response = this.CreateKernelInfoResponse(kernel, userKernelInfo);
             return this.Ok(response);
         }
         catch (Exception ex)
         {
-            this._logger.LogError(ex, "Error getting kernel info for user {UserId} with context {ContextId}", 
+            this._logger.LogError(ex, "Error getting kernel info for user {UserId} with context {ContextId}",
                 userId, contextId ?? "default");
-            return this.StatusCode(StatusCodes.Status500InternalServerError, 
+            return this.StatusCode(StatusCodes.Status500InternalServerError,
                 new { error = $"Failed to retrieve kernel info for user {userId} with context {contextId ?? "default"}" });
         }
     }
@@ -179,26 +180,26 @@ public class KernelController : ControllerBase
     [HttpDelete]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> ReleaseCurrentUserKernel(
-        [FromQuery] string? contextId = null, 
+        [FromQuery] string? contextId = null,
         [FromQuery] bool releaseAllContexts = false)
     {
         try
         {
             var userId = this._authInfo.UserId;
-            
+
             await this._kernelManager.ReleaseUserKernelAsync(userId, contextId, releaseAllContexts);
-            
+
             this._logger.LogInformation(
-                "Released kernel for user {UserId} with context {ContextId}, releaseAllContexts: {ReleaseAllContexts}", 
+                "Released kernel for user {UserId} with context {ContextId}, releaseAllContexts: {ReleaseAllContexts}",
                 userId, contextId ?? "default", releaseAllContexts);
-            
+
             return this.NoContent();
         }
         catch (Exception ex)
         {
-            this._logger.LogError(ex, "Error releasing kernel for user {UserId} with context {ContextId}", 
+            this._logger.LogError(ex, "Error releasing kernel for user {UserId} with context {ContextId}",
                 this._authInfo.UserId, contextId ?? "default");
-            return this.StatusCode(StatusCodes.Status500InternalServerError, 
+            return this.StatusCode(StatusCodes.Status500InternalServerError,
                 new { error = $"Failed to release kernel for context {contextId ?? "default"}" });
         }
     }
@@ -219,51 +220,51 @@ public class KernelController : ControllerBase
         {
             var userId = this._authInfo.UserId;
             string contextId = request?.ContextId ?? "default";
-            
+
             var configRepository = this.HttpContext.RequestServices.GetRequiredService<IUserKernelConfigRepository>();
-            
+
             // Create and save a UserKernelConfig if request was provided
             if (request != null)
             {
                 var config = request.ToUserKernelConfig(userId);
                 await configRepository.SaveConfigAsync(config);
             }
-            
+
             // Release any existing kernel for this user/context
             await this._kernelManager.ReleaseUserKernelAsync(userId, contextId);
-            
+
             // Get a fresh kernel - this will create a new one based on the config we just saved
             var kernel = await this._kernelManager.GetUserKernelAsync(userId, contextId);
-            
+
             if (kernel == null)
             {
-                return this.StatusCode(StatusCodes.Status500InternalServerError, 
+                return this.StatusCode(StatusCodes.Status500InternalServerError,
                     new { error = "Failed to create kernel" });
             }
-            
+
             // Get kernel info for response
-            var userKernelInfo = GetUserKernelInfoFromManager(userId, contextId);
+            var userKernelInfo = this.GetUserKernelInfoFromManager(userId, contextId);
             if (userKernelInfo == null)
             {
-                return this.StatusCode(StatusCodes.Status500InternalServerError, 
+                return this.StatusCode(StatusCodes.Status500InternalServerError,
                     new { error = "Kernel was created but info could not be retrieved" });
             }
-            
-            var response = CreateKernelInfoResponse(kernel, userKernelInfo);
-            
-            this._logger.LogInformation("Created kernel for user {UserId} with context {ContextId}", 
+
+            var response = this.CreateKernelInfoResponse(kernel, userKernelInfo);
+
+            this._logger.LogInformation("Created kernel for user {UserId} with context {ContextId}",
                 userId, contextId);
-            
+
             return this.Ok(response);
         }
         catch (Exception ex)
         {
             this._logger.LogError(ex, "Error creating kernel for user {UserId}", this._authInfo.UserId);
-            return this.StatusCode(StatusCodes.Status500InternalServerError, 
+            return this.StatusCode(StatusCodes.Status500InternalServerError,
                 new { error = "Failed to create kernel" });
         }
     }
-    
+
     /// <summary>
     /// Create or refresh a kernel for the current user with a full configuration.
     /// </summary>
@@ -279,23 +280,23 @@ public class KernelController : ControllerBase
         try
         {
             var userId = this._authInfo.UserId;
-            
+
             // Ensure the config is for the current user
             if (config.UserId != userId)
             {
                 return this.BadRequest(new { error = "User ID in configuration does not match authenticated user." });
             }
-            
+
             // Validate the configuration
             if (string.IsNullOrEmpty(config.ContextId))
             {
                 config.ContextId = "default";
             }
-            
+
             // Set created/updated timestamps
             config.CreatedOn = DateTimeOffset.UtcNow;
             config.UpdatedOn = DateTimeOffset.UtcNow;
-            
+
             // Ensure required properties are initialized
             config.Settings ??= new Dictionary<string, object>();
             config.CompletionOptions ??= new LLMOptions();
@@ -303,42 +304,42 @@ public class KernelController : ControllerBase
             config.EnabledPlugins ??= new List<string>();
             config.ApiKeys ??= new Dictionary<string, string>();
             config.ContextSettings ??= new Dictionary<string, object>();
-            
+
             // Save to repository
             var configRepository = this.HttpContext.RequestServices.GetRequiredService<IUserKernelConfigRepository>();
             await configRepository.SaveConfigAsync(config);
-            
+
             // Release any existing kernel for this user/context
             await this._kernelManager.ReleaseUserKernelAsync(userId, config.ContextId);
-            
+
             // Get a fresh kernel - this will create a new one based on the config we just saved
             var kernel = await this._kernelManager.GetUserKernelAsync(userId, config.ContextId);
-            
+
             if (kernel == null)
             {
-                return this.StatusCode(StatusCodes.Status500InternalServerError, 
+                return this.StatusCode(StatusCodes.Status500InternalServerError,
                     new { error = "Failed to create kernel" });
             }
-            
+
             // Get kernel info for response
-            var userKernelInfo = GetUserKernelInfoFromManager(userId, config.ContextId);
+            var userKernelInfo = this.GetUserKernelInfoFromManager(userId, config.ContextId);
             if (userKernelInfo == null)
             {
-                return this.StatusCode(StatusCodes.Status500InternalServerError, 
+                return this.StatusCode(StatusCodes.Status500InternalServerError,
                     new { error = "Kernel was created but info could not be retrieved" });
             }
-            
-            var response = CreateKernelInfoResponse(kernel, userKernelInfo);
-            
-            this._logger.LogInformation("Created kernel for user {UserId} with context {ContextId}", 
+
+            var response = this.CreateKernelInfoResponse(kernel, userKernelInfo);
+
+            this._logger.LogInformation("Created kernel for user {UserId} with context {ContextId}",
                 userId, config.ContextId);
-            
+
             return this.Ok(response);
         }
         catch (Exception ex)
         {
             this._logger.LogError(ex, "Error creating kernel for user {UserId}", this._authInfo.UserId);
-            return this.StatusCode(StatusCodes.Status500InternalServerError, 
+            return this.StatusCode(StatusCodes.Status500InternalServerError,
                 new { error = "Failed to create kernel" });
         }
     }
@@ -355,31 +356,31 @@ public class KernelController : ControllerBase
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> ReleaseUserKernel(
-        string userId, 
-        [FromQuery] string? contextId = null, 
+        string userId,
+        [FromQuery] string? contextId = null,
         [FromQuery] bool releaseAllContexts = false)
     {
         try
         {
             // Ensure only the user themselves or an admin can do this
-            if (userId != this._authInfo.UserId && !IsAdminUser())
+            if (userId != this._authInfo.UserId && !this.IsAdminUser())
             {
                 return this.Forbid();
             }
-            
+
             await this._kernelManager.ReleaseUserKernelAsync(userId, contextId, releaseAllContexts);
-            
+
             this._logger.LogInformation(
-                "Released kernel for user {UserId} with context {ContextId}, releaseAllContexts: {ReleaseAllContexts}", 
+                "Released kernel for user {UserId} with context {ContextId}, releaseAllContexts: {ReleaseAllContexts}",
                 userId, contextId ?? "default", releaseAllContexts);
-            
+
             return this.NoContent();
         }
         catch (Exception ex)
         {
-            this._logger.LogError(ex, "Error releasing kernel for user {UserId} with context {ContextId}", 
+            this._logger.LogError(ex, "Error releasing kernel for user {UserId} with context {ContextId}",
                 userId, contextId ?? "default");
-            return this.StatusCode(StatusCodes.Status500InternalServerError, 
+            return this.StatusCode(StatusCodes.Status500InternalServerError,
                 new { error = $"Failed to release kernel for user {userId} with context {contextId ?? "default"}" });
         }
     }
@@ -397,15 +398,15 @@ public class KernelController : ControllerBase
         try
         {
             // Ensure only an admin can do this
-            if (!IsAdminUser())
+            if (!this.IsAdminUser())
             {
                 return this.Forbid();
             }
-            
+
             await this._kernelManager.ClearAllKernelsAsync();
-            
+
             this._logger.LogInformation("Cleared all kernels");
-            
+
             return this.NoContent();
         }
         catch (Exception ex)
@@ -414,7 +415,7 @@ public class KernelController : ControllerBase
             return this.StatusCode(StatusCodes.Status500InternalServerError, new { error = "Failed to clear all kernels" });
         }
     }
-    
+
     /// <summary>
     /// Lists all Qdrant collections for the current user.
     /// </summary>
@@ -429,14 +430,14 @@ public class KernelController : ControllerBase
             // Get the Qdrant collection manager from service provider
             var qdrantManager = this.HttpContext.RequestServices.GetRequiredService<QdrantCollectionManager>();
             var collections = await qdrantManager.ListCollectionsAsync();
-            
+
             // Filter for only this user's collections
             string userId = this._authInfo.UserId;
             var collectionPrefix = $"cc_{Models.Storage.QdrantCollectionName.NormalizeId(userId)}_";
-            
+
             var userCollections = collections.Where(c => c.StartsWith(collectionPrefix))
                 .ToList();
-            
+
             return this.Ok(new { collections = userCollections });
         }
         catch (Exception ex)
@@ -445,7 +446,7 @@ public class KernelController : ControllerBase
             return this.StatusCode(StatusCodes.Status500InternalServerError, new { error = "Failed to list collections" });
         }
     }
-    
+
     /// <summary>
     /// Delete Qdrant collections for a user.
     /// </summary>
@@ -458,31 +459,31 @@ public class KernelController : ControllerBase
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> DeleteUserCollections(
-        string userId, 
-        [FromQuery] string? contextId = null, 
+        string userId,
+        [FromQuery] string? contextId = null,
         [FromQuery] bool deleteAllContexts = false)
     {
         try
         {
             // Ensure only the user themselves or an admin can do this
-            if (userId != this._authInfo.UserId && !IsAdminUser())
+            if (userId != this._authInfo.UserId && !this.IsAdminUser())
             {
                 return this.Forbid();
             }
-            
+
             await this._kernelManager.DeleteUserCollectionsAsync(userId, contextId, deleteAllContexts);
-            
+
             this._logger.LogInformation(
-                "Deleted Qdrant collections for user {UserId} with context {ContextId}, deleteAllContexts: {DeleteAllContexts}", 
+                "Deleted Qdrant collections for user {UserId} with context {ContextId}, deleteAllContexts: {DeleteAllContexts}",
                 userId, contextId ?? "default", deleteAllContexts);
-            
+
             return this.NoContent();
         }
         catch (Exception ex)
         {
-            this._logger.LogError(ex, "Error deleting Qdrant collections for user {UserId} with context {ContextId}", 
+            this._logger.LogError(ex, "Error deleting Qdrant collections for user {UserId} with context {ContextId}",
                 userId, contextId ?? "default");
-            return this.StatusCode(StatusCodes.Status500InternalServerError, 
+            return this.StatusCode(StatusCodes.Status500InternalServerError,
                 new { error = $"Failed to delete Qdrant collections for user {userId} with context {contextId ?? "default"}" });
         }
     }
@@ -509,7 +510,7 @@ public class KernelController : ControllerBase
     private KernelInfoResponse CreateKernelInfoResponse(Kernel kernel, UserKernelInfo userKernelInfo)
     {
         var plugins = new List<KernelPluginInfo>();
-        
+
         // Get plugin information
         try
         {
@@ -523,7 +524,7 @@ public class KernelController : ControllerBase
                     // Try to get plugin names using reflection
                     var pluginNames = new List<string>();
                     var pluginsType = pluginsCollection.GetType();
-                    
+
                     // Try to find a method that returns plugin names
                     MethodInfo? getPluginNamesMethod = pluginsType.GetMethod("GetPluginNames");
                     if (getPluginNamesMethod != null)
@@ -547,12 +548,12 @@ public class KernelController : ControllerBase
                             }
                         }
                     }
-                    
+
                     // For each plugin name, try to get function names
                     foreach (var pluginName in pluginNames)
                     {
                         var functions = new List<string>();
-                        
+
                         // Try to get functions using GetFunctionsMetadata method
                         var getFunctionsMethod = pluginsType.GetMethod("GetFunctionsMetadata", new Type[] { typeof(string) });
                         if (getFunctionsMethod != null)
@@ -563,7 +564,7 @@ public class KernelController : ControllerBase
                                 functions.AddRange(metadataList.Select(m => m.Name));
                             }
                         }
-                        
+
                         plugins.Add(new KernelPluginInfo
                         {
                             Name = pluginName,
@@ -581,7 +582,7 @@ public class KernelController : ControllerBase
         // Try to get model information
         var modelInfo = new KernelModelInfo();
 
-        try 
+        try
         {
             // Try to get the chat completion service via reflection
             var servicesProperty = kernel.GetType().GetProperty("Services");
@@ -593,16 +594,16 @@ public class KernelController : ControllerBase
                     // Try to get the chat completion service
                     var chatCompletionServiceType = Type.GetType("Microsoft.SemanticKernel.ChatCompletion.IChatCompletionService, Microsoft.SemanticKernel");
                     var embeddingServiceType = Type.GetType("Microsoft.SemanticKernel.Embeddings.ITextEmbeddingGenerationService, Microsoft.SemanticKernel");
-                    
+
                     if (chatCompletionServiceType != null)
                     {
                         // Try to get the GetRequiredService method
-                        var getServiceMethod = services.GetType().GetMethod("GetRequiredService", 
-                            BindingFlags.Public | BindingFlags.Instance, 
-                            null, 
-                            new Type[] { }, 
+                        var getServiceMethod = services.GetType().GetMethod("GetRequiredService",
+                            BindingFlags.Public | BindingFlags.Instance,
+                            null,
+                            new Type[] { },
                             null);
-                            
+
                         if (getServiceMethod != null)
                         {
                             var genericMethod = getServiceMethod.MakeGenericMethod(chatCompletionServiceType);
@@ -617,11 +618,11 @@ public class KernelController : ControllerBase
                                     {
                                         modelInfo.CompletionModelId = modelIdField.GetValue(chatService)?.ToString() ?? string.Empty;
                                     }
-                                    
+
                                     // Try to find temperature and max tokens in the type or its base types
                                     PropertyInfo? tempProp = null;
                                     PropertyInfo? maxTokensProp = null;
-                                    
+
                                     var currentType = type;
                                     while (currentType != null && (tempProp == null || maxTokensProp == null))
                                     {
@@ -629,15 +630,15 @@ public class KernelController : ControllerBase
                                         {
                                             tempProp = currentType.GetProperty("Temperature", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
                                         }
-                                        
+
                                         if (maxTokensProp == null)
                                         {
                                             maxTokensProp = currentType.GetProperty("MaxTokens", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
                                         }
-                                        
+
                                         currentType = currentType.BaseType;
                                     }
-                                    
+
                                     if (tempProp != null)
                                     {
                                         var temp = tempProp.GetValue(chatService);
@@ -646,7 +647,7 @@ public class KernelController : ControllerBase
                                             modelInfo.Temperature = Convert.ToSingle(temp, CultureInfo.InvariantCulture);
                                         }
                                     }
-                                    
+
                                     if (maxTokensProp != null)
                                     {
                                         var maxTokens = maxTokensProp.GetValue(chatService);
@@ -695,7 +696,7 @@ public class KernelController : ControllerBase
                 this._logger.LogWarning("Could not find _userKernels field in KernelManager");
                 return null;
             }
-            
+
             return fieldInfo.GetValue(this._kernelManager) as ConcurrentDictionary<string, UserKernelInfo>;
         }
         catch (Exception ex)
@@ -715,15 +716,15 @@ public class KernelController : ControllerBase
     {
         try
         {
-            var userKernels = GetUserKernelsFromManager();
+            var userKernels = this.GetUserKernelsFromManager();
             if (userKernels == null)
             {
                 return null;
             }
-            
+
             contextId ??= "default";
             string key = $"{userId}:{contextId}";
-            
+
             userKernels.TryGetValue(key, out var userKernelInfo);
             return userKernelInfo;
         }

@@ -86,7 +86,7 @@ internal static class KernelMemoryClientExtensions
         float relevanceThreshold,
         string chatId,
         string? memoryName = null,
-        string? userId = null, 
+        string? userId = null,
         string? contextId = null,
         Services.QdrantCollectionManager? qdrantCollectionManager = null,
         CancellationToken cancellationToken = default)

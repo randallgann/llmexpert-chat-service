@@ -1,4 +1,4 @@
-// Copyright (c) Microsoft. All rights reserved.
+﻿// Copyright (c) Microsoft. All rights reserved.
 
 using System.Collections.Concurrent;
 using CopilotChat.WebApi.Extensions;
@@ -72,7 +72,7 @@ public class KernelManager : IKernelManager
             foreach (var key in keysToRemove)
             {
                 this._userKernels.TryRemove(key, out _);
-                
+
                 // Extract contextId from the key
                 string[] parts = key.Split(':');
                 if (parts.Length == 2)
@@ -88,7 +88,7 @@ public class KernelManager : IKernelManager
             contextId ??= "default";
             string key = $"{userId}:{contextId}";
             this._userKernels.TryRemove(key, out _);
-            
+
             // Don't need to delete Qdrant collections when releasing kernels
             // We'll keep them for reuse when the user comes back
         }
@@ -102,7 +102,7 @@ public class KernelManager : IKernelManager
         this._userKernels.Clear();
         return Task.CompletedTask;
     }
-    
+
     /// <summary>
     /// Delete Qdrant collections for a user.
     /// </summary>
@@ -116,11 +116,11 @@ public class KernelManager : IKernelManager
         {
             // Get all collections and filter by userId
             var collections = await this._qdrantCollectionManager.ListCollectionsAsync();
-            
+
             // Filter collections by user ID prefix
             var collectionPrefix = $"cc_{Models.Storage.QdrantCollectionName.NormalizeId(userId)}_";
             var userCollections = collections.Where(c => c.StartsWith(collectionPrefix));
-            
+
             foreach (var collection in userCollections)
             {
                 // Parse the collection name to extract contextId and type
@@ -140,12 +140,12 @@ public class KernelManager : IKernelManager
         {
             // Delete all collection types for the specific context
             contextId ??= "default";
-            
+
             // Get all collections for this user
             var collections = await this._qdrantCollectionManager.ListCollectionsAsync();
             var collectionPrefix = $"cc_{Models.Storage.QdrantCollectionName.NormalizeId(userId)}_{Models.Storage.QdrantCollectionName.NormalizeId(contextId)}_";
             var contextCollections = collections.Where(c => c.StartsWith(collectionPrefix));
-            
+
             foreach (var collection in contextCollections)
             {
                 // Parse the collection name to extract the type
@@ -194,30 +194,30 @@ public class KernelManager : IKernelManager
         Kernel kernel;
         this._logger.LogInformation("Creating kernel for user {UserId} with context {ContextId} using configuration", userId, contextId);
         kernel = this._semanticKernelProvider.GetCompletionKernel(userConfig);
-        
-        try 
+
+        try
         {
             // Register standard plugins - using the chat plugin
             // Using direct registration method instead of requiring the delegate
             SemanticKernelExtensions.RegisterChatPlugin(kernel, this._serviceProvider);
-            
+
             // Also register the time plugin
             kernel.ImportPluginFromObject(new Microsoft.SemanticKernel.Plugins.Core.TimePlugin(), nameof(Microsoft.SemanticKernel.Plugins.Core.TimePlugin));
-            
+
             // Register any custom kernel setup
             this._serviceProvider.GetService<SemanticKernelExtensions.KernelSetupHook>()?.Invoke(this._serviceProvider, kernel);
         }
-        catch (Exception ex) 
+        catch (Exception ex)
         {
             this._logger.LogError(ex, "Error registering plugins for user {UserId} with context {ContextId}", userId, contextId);
         }
-        
+
         // Apply any user-specific configuration
         if (userConfig != null)
         {
             this.ApplyUserConfigToKernel(kernel, userConfig);
         }
-        
+
         return new UserKernelInfo(userId, contextId, kernel);
     }
 
@@ -241,9 +241,9 @@ public class KernelManager : IKernelManager
 
         // Save the default config for future use
         await this._configRepository.SaveConfigAsync(config);
-        
+
         this._logger.LogInformation("Created default configuration for user {UserId} with context {ContextId}", userId, contextId);
-        
+
         return config;
     }
 
@@ -275,16 +275,16 @@ public class KernelManager : IKernelManager
     private void ApplyUserConfigToKernel(Kernel kernel, UserKernelConfig config)
     {
         // Apply any additional user configuration that cannot be applied during kernel creation
-        
+
         // Example: Selectively enable plugins based on user preferences
         if (config.EnabledPlugins.Count > 0)
         {
-            this._logger.LogInformation("Applying user-specific plugin configuration for user {UserId} with context {ContextId}", 
+            this._logger.LogInformation("Applying user-specific plugin configuration for user {UserId} with context {ContextId}",
                 config.UserId, config.ContextId);
-            
+
             // Register user-specific plugins here based on config.EnabledPlugins
         }
-        
+
         // Apply any context-specific settings
         if (config.ContextSettings.Count > 0)
         {

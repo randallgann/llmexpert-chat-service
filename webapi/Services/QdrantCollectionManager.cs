@@ -1,4 +1,4 @@
-// Copyright (c) Microsoft. All rights reserved.
+﻿// Copyright (c) Microsoft. All rights reserved.
 
 using System.Net.Http;
 using System.Text;
@@ -41,10 +41,10 @@ public class QdrantCollectionManager
         var qdrantConfig = configuration.GetSection("KernelMemory:Services:Qdrant");
         this._qdrantEndpoint = qdrantConfig["Endpoint"] ?? "http://localhost:6333";
         this._qdrantApiKey = qdrantConfig["APIKey"];
-        
+
         // NOTE: We use a fixed vector size for OpenAI text-embedding-ada-002 model
         // Do NOT use EmbeddingModelMaxTokenTotal as that refers to the token limit, not the vector dimension
-        
+
         this._logger.LogInformation("QdrantCollectionManager initialized with endpoint: {Endpoint}", this._qdrantEndpoint);
     }
 
@@ -59,7 +59,7 @@ public class QdrantCollectionManager
     {
         return new QdrantCollectionName(userId, contextId, type);
     }
-    
+
     /// <summary>
     /// Get the collection name string for a specific user and context.
     /// </summary>
@@ -69,7 +69,7 @@ public class QdrantCollectionManager
     /// <returns>A string representation of the collection name</returns>
     public string GetCollectionNameString(string userId, string contextId, string type = "default")
     {
-        return GetCollectionName(userId, contextId, type).ToString();
+        return this.GetCollectionName(userId, contextId, type).ToString();
     }
 
     /// <summary>
@@ -82,20 +82,20 @@ public class QdrantCollectionManager
     /// <returns>True if the collection was created or already exists</returns>
     public async Task<bool> EnsureCollectionExistsAsync(string userId, string contextId, string type = "default")
     {
-        QdrantCollectionName collectionName = GetCollectionName(userId, contextId, type);
+        QdrantCollectionName collectionName = this.GetCollectionName(userId, contextId, type);
         string collectionNameString = collectionName.ToString();
 
         try
         {
             // Check if collection exists
-            if (await CollectionExistsAsync(collectionNameString))
+            if (await this.CollectionExistsAsync(collectionNameString))
             {
                 this._logger.LogInformation("Collection {CollectionName} already exists", collectionNameString);
                 return true;
             }
 
             // Create the collection
-            bool created = await CreateCollectionAsync(collectionNameString);
+            bool created = await this.CreateCollectionAsync(collectionNameString);
             if (created)
             {
                 this._logger.LogInformation("Created new collection {CollectionName} for user {UserId} with context {ContextId} and type {Type}",
@@ -122,13 +122,13 @@ public class QdrantCollectionManager
     /// <returns>True if the collection was deleted or didn't exist</returns>
     public async Task<bool> DeleteCollectionAsync(string userId, string contextId, string type = "default")
     {
-        QdrantCollectionName collectionName = GetCollectionName(userId, contextId, type);
+        QdrantCollectionName collectionName = this.GetCollectionName(userId, contextId, type);
         string collectionNameString = collectionName.ToString();
 
         try
         {
             // Check if collection exists
-            if (!await CollectionExistsAsync(collectionNameString))
+            if (!await this.CollectionExistsAsync(collectionNameString))
             {
                 this._logger.LogInformation("Collection {CollectionName} does not exist, nothing to delete", collectionNameString);
                 return true;

@@ -1,7 +1,7 @@
-// Copyright (c) Microsoft. All rights reserved.
+﻿// Copyright (c) Microsoft. All rights reserved.
 
-using CopilotChat.WebApi.Models.Kernel;
 using System.Reflection;
+using CopilotChat.WebApi.Models.Kernel;
 
 namespace CopilotChat.WebApi.Services;
 
@@ -28,11 +28,11 @@ public class KernelCleanupService : BackgroundService
     {
         this._kernelManager = kernelManager;
         this._logger = logger;
-        
+
         // Get configuration values or use defaults
         this._cleanupInterval = TimeSpan.FromMinutes(
             configuration.GetValue("KernelManagement:CleanupIntervalMinutes", 30));
-        
+
         this._kernelMaxInactiveTime = TimeSpan.FromMinutes(
             configuration.GetValue("KernelManagement:MaxInactiveTimeMinutes", 60));
     }
@@ -69,53 +69,53 @@ public class KernelCleanupService : BackgroundService
     private async Task CleanupKernelsAsync()
     {
         this._logger.LogInformation("Starting kernel cleanup");
-        
+
         try
         {
             // Use reflection to access the private _userKernels field
             // This is not ideal but avoids modifying the IKernelManager interface for this cleanup purpose
             var kernelManagerType = this._kernelManager.GetType();
-            var userKernelsField = kernelManagerType.GetField("_userKernels", 
+            var userKernelsField = kernelManagerType.GetField("_userKernels",
                 BindingFlags.NonPublic | BindingFlags.Instance);
-            
+
             if (userKernelsField == null)
             {
                 this._logger.LogWarning("Could not find _userKernels field in KernelManager");
                 return;
             }
 
-            var userKernels = userKernelsField.GetValue(this._kernelManager) as 
+            var userKernels = userKernelsField.GetValue(this._kernelManager) as
                 System.Collections.Concurrent.ConcurrentDictionary<string, UserKernelInfo>;
-            
+
             if (userKernels == null)
             {
                 this._logger.LogWarning("Could not access userKernels dictionary");
                 return;
             }
-            
+
             var now = DateTime.UtcNow;
             var inactiveKeys = new List<string>();
-            
+
             // Find inactive kernels
             foreach (var kv in userKernels)
             {
                 var key = kv.Key;
                 var info = kv.Value;
-                
+
                 var inactiveTime = now - info.LastAccessTime;
                 if (inactiveTime > this._kernelMaxInactiveTime)
                 {
-                    this._logger.LogInformation("Kernel {Key} has been inactive for {InactiveTime}, cleaning up", 
+                    this._logger.LogInformation("Kernel {Key} has been inactive for {InactiveTime}, cleaning up",
                         key, inactiveTime);
                     inactiveKeys.Add(key);
                 }
             }
-            
+
             // Remove inactive kernels
             if (inactiveKeys.Count > 0)
             {
                 this._logger.LogInformation("Cleaning up {Count} inactive kernels", inactiveKeys.Count);
-                
+
                 // Parse keys to get userId and contextId
                 foreach (var key in inactiveKeys)
                 {
@@ -124,7 +124,7 @@ public class KernelCleanupService : BackgroundService
                     {
                         string userId = parts[0];
                         string contextId = parts[1];
-                        
+
                         await this._kernelManager.ReleaseUserKernelAsync(userId, contextId);
                     }
                 }

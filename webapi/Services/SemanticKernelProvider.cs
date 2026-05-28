@@ -1,4 +1,4 @@
-// Copyright (c) Microsoft. All rights reserved.
+﻿// Copyright (c) Microsoft. All rights reserved.
 
 using CopilotChat.WebApi.Models.Kernel;
 using CopilotChat.WebApi.Options;
@@ -41,7 +41,7 @@ public sealed class SemanticKernelProvider
         this._configuration = configuration;
         this._httpClientFactory = httpClientFactory;
         this._logger = logger;
-        this._defaultKernel = InitializeCompletionKernel(null);
+        this._defaultKernel = this.InitializeCompletionKernel(null);
     }
 
     /// <summary>
@@ -55,7 +55,7 @@ public sealed class SemanticKernelProvider
     /// </summary>
     /// <param name="userConfig">The user-specific kernel configuration.</param>
     /// <returns>A kernel with user-specific configuration.</returns>
-    public Kernel GetCompletionKernel(UserKernelConfig userConfig) => InitializeCompletionKernel(userConfig);
+    public Kernel GetCompletionKernel(UserKernelConfig userConfig) => this.InitializeCompletionKernel(userConfig);
 
     /// <summary>
     /// Initialize a kernel with user-specific or default configuration.
@@ -71,7 +71,7 @@ public sealed class SemanticKernelProvider
         var memoryOptions = this._serviceProvider.GetRequiredService<IOptions<KernelMemoryConfig>>().Value;
 
         // Apply user config or use default
-        var kernelConfig = ApplyDefaultOrUserConfig(userConfig);
+        var kernelConfig = this.ApplyDefaultOrUserConfig(userConfig);
 
         // Determine which provider to use:
         // 1. User's CompletionOptions.Provider (if set)
@@ -86,27 +86,27 @@ public sealed class SemanticKernelProvider
         {
             case string x when x.Equals("AzureOpenAI", StringComparison.OrdinalIgnoreCase):
             case string y when y.Equals("AzureOpenAIText", StringComparison.OrdinalIgnoreCase):
-                RegisterAzureOpenAIService(builder, kernelConfig, memoryOptions);
+                this.RegisterAzureOpenAIService(builder, kernelConfig, memoryOptions);
                 break;
 
             case string x when x.Equals("OpenAI", StringComparison.OrdinalIgnoreCase):
-                RegisterOpenAIService(builder, kernelConfig, memoryOptions);
+                this.RegisterOpenAIService(builder, kernelConfig, memoryOptions);
                 break;
 
             case string x when x.Equals("Google", StringComparison.OrdinalIgnoreCase):
             case string y when y.Equals("GoogleAI", StringComparison.OrdinalIgnoreCase):
             case string z when z.Equals("Gemini", StringComparison.OrdinalIgnoreCase):
-                RegisterGoogleAIService(builder, kernelConfig);
+                this.RegisterGoogleAIService(builder, kernelConfig);
                 break;
 
             case string x when x.Equals("Anthropic", StringComparison.OrdinalIgnoreCase):
             case string y when y.Equals("Claude", StringComparison.OrdinalIgnoreCase):
-                RegisterAnthropicService(builder, kernelConfig);
+                this.RegisterAnthropicService(builder, kernelConfig);
                 break;
 
             case string x when x.Equals("xAI", StringComparison.OrdinalIgnoreCase):
             case string y when y.Equals("Grok", StringComparison.OrdinalIgnoreCase):
-                RegisterXAIService(builder, kernelConfig);
+                this.RegisterXAIService(builder, kernelConfig);
                 break;
 
             default:

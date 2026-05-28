@@ -356,19 +356,19 @@ public class ChatPlugin
 
         // Extract semantic chat memory
         await this.UpdateBotResponseStatusOnClientAsync(chatId, "Generating semantic chat memory", cancellationToken);
-        
+
         // Get the chat session to retrieve contextId
         ChatSession? chatSession = null;
         await this._chatSessionRepository.TryFindByIdAsync(chatId, callback: v => chatSession = v);
         string contextId = chatSession?.ContextId ?? "default";
-        
+
         // Ensure the user-specific collection exists before trying to use it
         if (!string.IsNullOrEmpty(userId))
         {
             await this._qdrantCollectionManager.EnsureCollectionExistsAsync(userId, contextId, "memory");
             this._logger.LogInformation("Ensured user-specific collection exists for user {UserId} with context {ContextId}", userId, contextId);
         }
-        
+
         await AsyncUtils.SafeInvokeAsync(
             () => SemanticChatMemoryExtractor.ExtractSemanticChatMemoryAsync(
                 chatId,
@@ -764,10 +764,10 @@ public class ChatPlugin
         }
 
         string contextId = chatSession!.ContextId ?? "default";
-        
+
         // Try to get kernel-specific system description first
         var userKernelConfig = await this._userKernelConfigRepository.GetConfigAsync(userId, contextId);
-        
+
         if (!string.IsNullOrEmpty(userKernelConfig?.SafeSystemDescription))
         {
             // Use kernel-specific system description

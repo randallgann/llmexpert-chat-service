@@ -1,4 +1,4 @@
-// Copyright (c) Microsoft. All rights reserved.
+﻿// Copyright (c) Microsoft. All rights reserved.
 
 namespace CopilotChat.WebApi.Models.Response;
 
@@ -42,7 +42,7 @@ public class KernelPluginInfo
     /// The name of the plugin.
     /// </summary>
     public string Name { get; set; } = string.Empty;
-    
+
     /// <summary>
     /// The functions provided by this plugin.
     /// </summary>
@@ -58,17 +58,17 @@ public class KernelModelInfo
     /// The ID of the completion model.
     /// </summary>
     public string CompletionModelId { get; set; } = string.Empty;
-    
+
     /// <summary>
     /// The ID of the embedding model.
     /// </summary>
     public string EmbeddingModelId { get; set; } = string.Empty;
-    
+
     /// <summary>
     /// The temperature setting for the completion model.
     /// </summary>
     public float Temperature { get; set; }
-    
+
     /// <summary>
     /// The maximum tokens setting for the completion model.
     /// </summary>

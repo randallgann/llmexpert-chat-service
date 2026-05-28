@@ -1,4 +1,4 @@
-// Copyright (c) Microsoft. All rights reserved.
+﻿// Copyright (c) Microsoft. All rights reserved.
 
 using System.Text;
 
@@ -34,9 +34,9 @@ public class QdrantCollectionName
     /// <param name="type">Optional type (chat, document, etc.)</param>
     public QdrantCollectionName(string userId, string contextId, string type = "default")
     {
-        UserId = userId;
-        ContextId = contextId;
-        Type = type;
+        this.UserId = userId;
+        this.ContextId = contextId;
+        this.Type = type;
     }
 
     /// <summary>
@@ -68,10 +68,10 @@ public class QdrantCollectionName
             // Assume the last part is the type and the second-to-last is at least part of contextId
             string type = parts[parts.Length - 1];
             string contextId = parts[parts.Length - 2];
-            
+
             // Reconstruct userId from remaining parts (skip "cc" and the last two parts)
             string userId = string.Join("-", parts.Skip(1).Take(parts.Length - 3));
-            
+
             result = new QdrantCollectionName(userId, contextId, type);
         }
         else
@@ -111,10 +111,10 @@ public class QdrantCollectionName
     /// <returns>A properly formatted collection name using the format cc-userId-contextId-type</returns>
     public override string ToString()
     {
-        string normalizedUserId = NormalizeId(UserId);
-        string normalizedContextId = NormalizeId(ContextId);
-        string normalizedType = NormalizeId(Type);
-        
+        string normalizedUserId = NormalizeId(this.UserId);
+        string normalizedContextId = NormalizeId(this.ContextId);
+        string normalizedType = NormalizeId(this.Type);
+
         // Format: cc-userId-contextId-type (where special characters in IDs are replaced with dashes)
         return $"cc-{normalizedUserId}-{normalizedContextId}-{normalizedType}";
     }
