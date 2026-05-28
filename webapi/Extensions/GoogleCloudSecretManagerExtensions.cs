@@ -107,7 +107,8 @@ public static class GoogleCloudSecretManagerExtensions
                     return null;
                 }
 
-                var credential = GoogleCredential.FromFile(keyFilePath)
+                var credential = CredentialFactory.FromFile<Google.Apis.Auth.OAuth2.ServiceAccountCredential>(keyFilePath)
+                    .ToGoogleCredential()
                     .CreateScoped(SecretManagerServiceClient.DefaultScopes);
 
                 return new SecretManagerServiceClientBuilder
