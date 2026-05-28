@@ -10,6 +10,8 @@ using Microsoft.ApplicationInsights.Extensibility;
 using Microsoft.ApplicationInsights.Extensibility.Implementation;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Trace;
 
 namespace CopilotChat.WebApi;
 
@@ -56,6 +58,29 @@ public sealed class Program
             options.ClientTimeoutInterval = TimeSpan.FromSeconds(30); // 2x keep-alive interval
             options.MaximumReceiveMessageSize = 1024 * 1024; // 1MB
         });
+
+        // Enable SK OpenTelemetry diagnostics (non-sensitive spans — no prompt/completion content)
+        // Must be set before any kernel is created (RESEARCH.md Pitfall 3)
+        AppContext.SetSwitch("Microsoft.SemanticKernel.Experimental.GenAI.EnableOTelDiagnostics", true);
+
+        // Wire OpenTelemetry tracing and metrics for SK function-invocation spans and token metrics (TEL-01/02/03)
+        builder.Services.AddOpenTelemetry()
+            .WithTracing(tracing =>
+            {
+                tracing.AddSource("Microsoft.SemanticKernel*");
+                if (builder.Environment.IsDevelopment())
+                {
+                    tracing.AddConsoleExporter();
+                }
+            })
+            .WithMetrics(metrics =>
+            {
+                metrics.AddMeter("Microsoft.SemanticKernel*");
+                if (builder.Environment.IsDevelopment())
+                {
+                    metrics.AddConsoleExporter();
+                }
+            });
 
         // Add AppInsights telemetry
         builder.Services

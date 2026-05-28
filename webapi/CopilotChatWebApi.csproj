@@ -31,6 +31,8 @@
     <PackageReference Include="Microsoft.SemanticKernel.Plugins.Core" />
     <PackageReference Include="Microsoft.SemanticKernel.Plugins.MsGraph" />
     <PackageReference Include="Microsoft.SemanticKernel.Plugins.OpenApi" />
+    <PackageReference Include="OpenTelemetry.Exporter.Console" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
     <PackageReference Include="SharpToken" />
     <PackageReference Include="Swashbuckle.AspNetCore" />
   </ItemGroup>

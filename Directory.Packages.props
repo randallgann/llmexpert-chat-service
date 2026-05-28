@@ -80,6 +80,12 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageVersion>
   </ItemGroup>
+  <!-- OpenTelemetry — Added 2026-05-27 for SK function-invocation spans and token metrics (TEL-01/02/03) -->
+  <ItemGroup>
+    <PackageVersion Include="OpenTelemetry" Version="1.9.0" />
+    <PackageVersion Include="OpenTelemetry.Exporter.Console" Version="1.9.0" />
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.9.0" />
+  </ItemGroup>
   <!-- Code Analysis -->
   <ItemGroup>
     <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="3.11.0">
