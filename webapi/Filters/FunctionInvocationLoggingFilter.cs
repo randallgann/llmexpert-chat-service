@@ -30,7 +30,11 @@ public sealed class FunctionInvocationLoggingFilter : IFunctionInvocationFilter
 
         await next(context);
 
-        var usage = context.Result?.Metadata?["Usage"];
+        // Non-LLM function invocations (plugin tools called via FunctionChoiceBehavior.Auto,
+        // template calls, etc.) populate Metadata but without a "Usage" key. The bare indexer
+        // throws KeyNotFoundException — protect with TryGetValue (mirrors TokenUtils.cs:67).
+        object? usage = null;
+        context.Result?.Metadata?.TryGetValue("Usage", out usage);
         this._logger.LogDebug(
             "SK function completed: {Plugin}.{Function}, usage: {Usage}",
             context.Function.PluginName,

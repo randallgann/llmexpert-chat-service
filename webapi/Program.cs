@@ -74,6 +74,9 @@ public sealed class Program
                 tracing.AddSource("Microsoft.SemanticKernel");
                 tracing.AddSource("Microsoft.SemanticKernel.Diagnostics");
                 tracing.AddSource("Microsoft.SemanticKernel.Connectors.OpenAI");
+                tracing.AddSource("Microsoft.SemanticKernel.Connectors.AzureOpenAI");
+                tracing.AddSource("Microsoft.SemanticKernel.Connectors.Google");
+                tracing.AddSource("Microsoft.SemanticKernel.Connectors.Anthropic");
                 if (builder.Environment.IsDevelopment())
                 {
                     tracing.AddConsoleExporter();
