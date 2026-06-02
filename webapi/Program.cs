@@ -67,7 +67,13 @@ public sealed class Program
         builder.Services.AddOpenTelemetry()
             .WithTracing(tracing =>
             {
-                tracing.AddSource("Microsoft.SemanticKernel*");
+                // OpenTelemetry .NET SDK 1.9 does NOT support wildcards in AddSource (wildcard
+                // support arrived in 1.10+). List SK ActivitySource names explicitly so the
+                // trace pipeline actually subscribes. AddMeter wildcards work fine in 1.9,
+                // which is why the metrics half of the wiring works regardless.
+                tracing.AddSource("Microsoft.SemanticKernel");
+                tracing.AddSource("Microsoft.SemanticKernel.Diagnostics");
+                tracing.AddSource("Microsoft.SemanticKernel.Connectors.OpenAI");
                 if (builder.Environment.IsDevelopment())
                 {
                     tracing.AddConsoleExporter();
