@@ -324,6 +324,7 @@ public static class CopilotChatServiceExtensions
 
         // Register the Qdrant collection manager
         services.AddSingleton<QdrantCollectionManager>();
+        services.AddSingleton<IQdrantCollectionManager>(sp => sp.GetRequiredService<QdrantCollectionManager>());
 
         // Register the kernel manager as a singleton
         services.AddSingleton<IKernelManager, KernelManager>();

@@ -34,7 +34,7 @@ public class KernelMemoryRetriever
     /// <summary>
     /// Qdrant collection manager for user-specific collections.
     /// </summary>
-    private readonly QdrantCollectionManager _qdrantCollectionManager;
+    private readonly IQdrantCollectionManager _qdrantCollectionManager;
 
     /// <summary>
     /// Create a new instance of KernelMemoryRetriever.
@@ -43,7 +43,7 @@ public class KernelMemoryRetriever
         IOptions<PromptsOptions> promptOptions,
         ChatSessionRepository chatSessionRepository,
         IKernelMemory memoryClient,
-        QdrantCollectionManager qdrantCollectionManager,
+        IQdrantCollectionManager qdrantCollectionManager,
         ILogger logger)
     {
         this._promptOptions = promptOptions.Value;
