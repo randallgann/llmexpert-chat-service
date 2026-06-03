@@ -2,6 +2,8 @@
 
 namespace CopilotChat.WebApi.Services;
 
+using System;
+using System.Collections.Generic;
 using Microsoft.SemanticKernel;
 
 /// <summary>
@@ -32,6 +34,14 @@ public interface IKernelManager
     /// </summary>
     /// <returns>A task that represents the asynchronous operation.</returns>
     Task ClearAllKernelsAsync();
+
+    /// <summary>
+    /// Get composite keys ("userId:contextId") for kernels that have been inactive
+    /// longer than the specified threshold.
+    /// </summary>
+    /// <param name="inactiveThreshold">The maximum allowed inactive duration.</param>
+    /// <returns>Composite keys of inactive kernels formatted as "userId:contextId".</returns>
+    IEnumerable<string> GetInactiveKernelKeys(TimeSpan inactiveThreshold);
 
     /// <summary>
     /// Delete Qdrant collections for a user.

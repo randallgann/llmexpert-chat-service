@@ -103,6 +103,16 @@ public class KernelManager : IKernelManager
         return Task.CompletedTask;
     }
 
+    /// <inheritdoc/>
+    public IEnumerable<string> GetInactiveKernelKeys(TimeSpan inactiveThreshold)
+    {
+        var now = DateTime.UtcNow;
+        return this._userKernels
+            .Where(kv => (now - kv.Value.LastAccessTime) > inactiveThreshold)
+            .Select(kv => kv.Key)
+            .ToList(); // materialize before returning — dictionary may mutate
+    }
+
     /// <summary>
     /// Delete Qdrant collections for a user.
     /// </summary>
