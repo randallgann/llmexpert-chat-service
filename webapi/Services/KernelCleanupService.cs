@@ -1,8 +1,5 @@
 ﻿// Copyright (c) Microsoft. All rights reserved.
 
-using System.Reflection;
-using CopilotChat.WebApi.Models.Kernel;
-
 namespace CopilotChat.WebApi.Services;
 
 /// <summary>
@@ -72,51 +69,12 @@ public class KernelCleanupService : BackgroundService
 
         try
         {
-            // Use reflection to access the private _userKernels field
-            // This is not ideal but avoids modifying the IKernelManager interface for this cleanup purpose
-            var kernelManagerType = this._kernelManager.GetType();
-            var userKernelsField = kernelManagerType.GetField("_userKernels",
-                BindingFlags.NonPublic | BindingFlags.Instance);
+            var inactiveKeys = this._kernelManager.GetInactiveKernelKeys(this._kernelMaxInactiveTime).ToList();
 
-            if (userKernelsField == null)
-            {
-                this._logger.LogWarning("Could not find _userKernels field in KernelManager");
-                return;
-            }
-
-            var userKernels = userKernelsField.GetValue(this._kernelManager) as
-                System.Collections.Concurrent.ConcurrentDictionary<string, UserKernelInfo>;
-
-            if (userKernels == null)
-            {
-                this._logger.LogWarning("Could not access userKernels dictionary");
-                return;
-            }
-
-            var now = DateTime.UtcNow;
-            var inactiveKeys = new List<string>();
-
-            // Find inactive kernels
-            foreach (var kv in userKernels)
-            {
-                var key = kv.Key;
-                var info = kv.Value;
-
-                var inactiveTime = now - info.LastAccessTime;
-                if (inactiveTime > this._kernelMaxInactiveTime)
-                {
-                    this._logger.LogInformation("Kernel {Key} has been inactive for {InactiveTime}, cleaning up",
-                        key, inactiveTime);
-                    inactiveKeys.Add(key);
-                }
-            }
-
-            // Remove inactive kernels
             if (inactiveKeys.Count > 0)
             {
                 this._logger.LogInformation("Cleaning up {Count} inactive kernels", inactiveKeys.Count);
 
-                // Parse keys to get userId and contextId
                 foreach (var key in inactiveKeys)
                 {
                     string[] parts = key.Split(':');
@@ -124,7 +82,7 @@ public class KernelCleanupService : BackgroundService
                     {
                         string userId = parts[0];
                         string contextId = parts[1];
-
+                        this._logger.LogInformation("Releasing inactive kernel {Key}", key);
                         await this._kernelManager.ReleaseUserKernelAsync(userId, contextId);
                     }
                 }

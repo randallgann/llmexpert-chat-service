@@ -18,8 +18,8 @@ public class KernelManager : IKernelManager
     private readonly ILogger<KernelManager> _logger;
     private readonly IServiceProvider _serviceProvider;
     private readonly IUserKernelConfigRepository _configRepository;
-    private readonly SemanticKernelProvider _semanticKernelProvider;
-    private readonly QdrantCollectionManager _qdrantCollectionManager;
+    private readonly ISemanticKernelProvider _semanticKernelProvider;
+    private readonly IQdrantCollectionManager _qdrantCollectionManager;
     private readonly IUserApiKeyRetrievalService _userApiKeyService;
 
     /// <summary>
@@ -35,8 +35,8 @@ public class KernelManager : IKernelManager
         ILogger<KernelManager> logger,
         IServiceProvider serviceProvider,
         IUserKernelConfigRepository configRepository,
-        SemanticKernelProvider semanticKernelProvider,
-        QdrantCollectionManager qdrantCollectionManager,
+        ISemanticKernelProvider semanticKernelProvider,
+        IQdrantCollectionManager qdrantCollectionManager,
         IUserApiKeyRetrievalService userApiKeyService)
     {
         this._logger = logger;
@@ -101,6 +101,16 @@ public class KernelManager : IKernelManager
     {
         this._userKernels.Clear();
         return Task.CompletedTask;
+    }
+
+    /// <inheritdoc/>
+    public IEnumerable<string> GetInactiveKernelKeys(TimeSpan inactiveThreshold)
+    {
+        var now = DateTime.UtcNow;
+        return this._userKernels
+            .Where(kv => (now - kv.Value.LastAccessTime) > inactiveThreshold)
+            .Select(kv => kv.Key)
+            .ToList(); // materialize before returning — dictionary may mutate
     }
 
     /// <summary>

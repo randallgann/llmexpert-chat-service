@@ -17,7 +17,7 @@ namespace CopilotChat.WebApi.Services;
 /// Provider for creating and configuring Semantic Kernel instances.
 /// Supports multiple AI providers: OpenAI, Azure OpenAI, Google Gemini, Anthropic Claude, and xAI Grok.
 /// </summary>
-public sealed class SemanticKernelProvider
+public class SemanticKernelProvider : ISemanticKernelProvider
 {
     private readonly IServiceProvider _serviceProvider;
     private readonly IConfiguration _configuration;

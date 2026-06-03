@@ -15,7 +15,7 @@ namespace CopilotChat.WebApi.Services;
 /// Manages Qdrant vector database collections for user-specific kernels.
 /// Each user-context combination gets its own isolated collection in Qdrant.
 /// </summary>
-public class QdrantCollectionManager
+public class QdrantCollectionManager : IQdrantCollectionManager
 {
     private readonly ILogger<QdrantCollectionManager> _logger;
     private readonly string _qdrantEndpoint;
