@@ -79,6 +79,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageVersion>
+    <PackageVersion Include="NSubstitute" Version="5.3.0" />
   </ItemGroup>
   <!-- OpenTelemetry — Added 2026-05-27 for SK function-invocation spans and token metrics (TEL-01/02/03) -->
   <ItemGroup>
