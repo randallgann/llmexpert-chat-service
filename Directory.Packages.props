@@ -36,6 +36,12 @@
   <ItemGroup>
     <PackageVersion Include="Microsoft.SemanticKernel.Agents.Core" Version="1.72.0" />
   </ItemGroup>
+  <!-- Semantic Kernel Process - Added Phase 5 (alpha accepted exception, lockstep with 1.72.0 suite) -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.SemanticKernel.Process.Core" Version="1.72.0-alpha" />
+    <PackageVersion Include="Microsoft.SemanticKernel.Process.Abstractions" Version="1.72.0-alpha" />
+    <PackageVersion Include="Microsoft.SemanticKernel.Process.LocalRuntime" Version="1.72.0-alpha" />
+  </ItemGroup>
   <!-- Semantic Kernel Connectors - Updated 2026-02-25 (no stable releases exist; preview/alpha accepted exception) -->
   <ItemGroup>
     <PackageVersion Include="Microsoft.SemanticKernel.Connectors.AzureAISearch" Version="1.72.0-preview" />

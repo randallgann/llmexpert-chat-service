@@ -24,6 +24,9 @@
     <PackageReference Include="Microsoft.SemanticKernel" />
     <PackageReference Include="Microsoft.SemanticKernel.Abstractions" />
     <PackageReference Include="Microsoft.SemanticKernel.Agents.Core" />
+    <PackageReference Include="Microsoft.SemanticKernel.Process.Core" />
+    <PackageReference Include="Microsoft.SemanticKernel.Process.Abstractions" />
+    <PackageReference Include="Microsoft.SemanticKernel.Process.LocalRuntime" />
     <PackageReference Include="Microsoft.SemanticKernel.Connectors.AzureAISearch" />
     <PackageReference Include="Microsoft.SemanticKernel.Connectors.Google" />
     <PackageReference Include="Microsoft.SemanticKernel.Connectors.Qdrant" />
