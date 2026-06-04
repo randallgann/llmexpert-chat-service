@@ -37,4 +37,14 @@ public class ServiceOptions
     /// Setting indicating if the site is undergoing maintenance.
     /// </summary>
     public bool InMaintenance { get; set; }
+
+    /// <summary>
+    /// Feature flag enabling the Phase 5 agent orchestration path in ChatController.
+    /// When <c>false</c> (default), the existing ChatPlugin path is used; when <c>true</c>,
+    /// <see cref="CopilotChat.WebApi.Agents.ChatCopilotAgent"/> is invoked via
+    /// <see cref="CopilotChat.WebApi.Agents.IChatCopilotAgentFactory"/>.
+    /// Bound from configuration key <c>Service:UseAgentOrchestration</c>.
+    /// Default: <c>false</c> — production behavior is unchanged until flag is explicitly set.
+    /// </summary>
+    public bool UseAgentOrchestration { get; set; }
 }

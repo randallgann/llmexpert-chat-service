@@ -2,6 +2,7 @@
 
 using System.Reflection;
 using CopilotChat.Shared;
+using CopilotChat.WebApi.Agents;
 using CopilotChat.WebApi.Auth;
 using CopilotChat.WebApi.Models.Kernel;
 using CopilotChat.WebApi.Models.Storage;
@@ -328,6 +329,10 @@ public static class CopilotChatServiceExtensions
 
         // Register the kernel manager as a singleton
         services.AddSingleton<IKernelManager, KernelManager>();
+
+        // Phase 5 — Agent path
+        services.AddScoped<AgentMemoryPlugin>();
+        services.AddScoped<IChatCopilotAgentFactory, ChatCopilotAgentFactory>();
 
         // Register the kernel cleanup service
         services.AddHostedService<KernelCleanupService>();
