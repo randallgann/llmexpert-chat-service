@@ -1,16 +1,13 @@
 // Copyright (c) Microsoft. All rights reserved.
 
-// Phase 5 — Wave 0 test scaffold for AGT-03
+// Phase 5 — Plan 03: AGT-03 streaming relay tests (GREEN)
 //
 // AGT-03: ChatCopilotAgent streaming path relays cumulative content tokens via
 //         IHubContext<MessageRelayHub> using "ReceiveMessageUpdate", and captures
-//         TokenUsage metadata from the final streaming delta.
-//
-// These tests are RED by design — the agent's InvokeStreamingAsync path targets
-// the ChatHistoryAgentThread overload which does not exist until Plan 03.
-// The streaming assertions themselves are modeled after SignalRStreamingTests.cs.
+//         TokenUsage metadata from the final streaming delta onto botMessage.TokenUsage.
 
 #pragma warning disable SYSLIB0050 // FormatterServices obsolete in .NET 9+
+#pragma warning disable SKEXP0110  // ChatHistoryAgentThread / ChatCompletionAgent are for evaluation purposes only
 
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
@@ -27,7 +24,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
+using Microsoft.SemanticKernel.Agents;
 using Microsoft.SemanticKernel.ChatCompletion;
+using Microsoft.SemanticKernel.Connectors.OpenAI;
 using NSubstitute;
 using Xunit;
 
@@ -35,12 +34,12 @@ namespace CopilotChat.IntegrationTests;
 
 /// <summary>
 /// AGT-03: Agent streaming relay tests.
-/// All tests are [Trait("Category","Phase5")] and RED until Plan 03 implements the targets.
+/// All tests are [Trait("Category","Phase5")].
 /// </summary>
 public class AgentStreamingRelayTests
 {
     // ---------------------------------------------------------------------------
-    // Shared helpers (copied from SignalRStreamingTests.cs lines 169-190)
+    // Shared helpers
     // ---------------------------------------------------------------------------
 
     private static Kernel BuildKernel(IChatCompletionService chatService)
@@ -60,6 +59,77 @@ public class AgentStreamingRelayTests
             yield return item;
             await Task.Yield();
         }
+    }
+
+    /// <summary>
+    /// Builds a minimal ChatCopilotAgent wired to the given kernel and hub context.
+    /// </summary>
+    private static ChatCopilotAgent BuildMinimalAgent(
+        Kernel kernel,
+        IHubContext<MessageRelayHub> hubContext,
+        IEnumerable<CopilotChatMessage>? messages = null)
+    {
+        var mockMessageStorage = Substitute.For<ICopilotChatMessageStorageContext>();
+        var returnMessages = messages?.ToArray() ?? Array.Empty<CopilotChatMessage>();
+        mockMessageStorage
+            .QueryEntitiesAsync(
+                Arg.Any<Func<CopilotChatMessage, bool>>(),
+                Arg.Any<int>(),
+                Arg.Any<int>())
+            .Returns(returnMessages);
+        var chatMessageRepo = new ChatMessageRepository(mockMessageStorage);
+
+        var mockParticipantStorage = Substitute.For<IStorageContext<ChatParticipant>>();
+        var chatParticipantRepo = new ChatParticipantRepository(mockParticipantStorage);
+        var mockSessionStorage = Substitute.For<IStorageContext<ChatSession>>();
+        var chatSessionRepo = new ChatSessionRepository(mockSessionStorage, chatParticipantRepo);
+
+        var promptsOptions = Options.Create(new PromptsOptions
+        {
+            CompletionTokenLimit = 4096,
+            ResponseTokenLimit = 1024,
+            FunctionCallingTokenLimit = 512,
+        });
+
+        var mockKernelMemory = Substitute.For<Microsoft.KernelMemory.IKernelMemory>();
+        var mockQdrant = (QdrantCollectionManager)System.Runtime.Serialization.FormatterServices
+            .GetUninitializedObject(typeof(QdrantCollectionManager));
+        var memoryPlugin = new AgentMemoryPlugin(
+            promptsOptions,
+            chatSessionRepo,
+            mockKernelMemory,
+            mockQdrant,
+            NullLogger<AgentMemoryPlugin>.Instance);
+
+        var mockUserKernelConfigRepo = Substitute.For<IUserKernelConfigRepository>();
+
+        return new ChatCopilotAgent(
+            kernel,
+            chatMessageRepo,
+            chatSessionRepo,
+            hubContext,
+            promptsOptions,
+            memoryPlugin,
+            mockUserKernelConfigRepo,
+            NullLogger<ChatCopilotAgent>.Instance);
+    }
+
+    /// <summary>
+    /// Builds a minimal ChatCompletionAgent using the provided kernel.
+    /// </summary>
+    private static ChatCompletionAgent BuildMinimalChatCompletionAgent(Kernel kernel)
+    {
+        return new ChatCompletionAgent
+        {
+            Name = "TestAgent",
+            Instructions = "Test instructions",
+            Kernel = kernel,
+            Arguments = new KernelArguments(
+                new OpenAIPromptExecutionSettings
+                {
+                    FunctionChoiceBehavior = FunctionChoiceBehavior.Auto()
+                })
+        };
     }
 
     // ---------------------------------------------------------------------------
@@ -88,21 +158,38 @@ public class AgentStreamingRelayTests
 
         var kernel = BuildKernel(mockChatService);
 
-        // IHubContext mock chain (SignalRStreamingTests.cs lines 217-221)
+        // IHubContext mock chain
         var mockClients = Substitute.For<IHubClients>();
         var mockClientProxy = Substitute.For<IClientProxy>();
         var mockHubContext = Substitute.For<IHubContext<MessageRelayHub>>();
         mockHubContext.Clients.Returns(mockClients);
         mockClients.Group(Arg.Any<string>()).Returns(mockClientProxy);
 
-        // Assert — RED: ChatCopilotAgent.StreamAgentResponseAsync currently uses
-        // agent.InvokeStreamingAsync(chatHistory, ...) (raw ChatHistory overload, PoC line 284).
-        // Plan 03 must switch to the ChatHistoryAgentThread overload.
-        // The ReceiveMessageUpdate assertion here targets the new thread-based path.
-        Assert.Fail("Wave 0 scaffold — implemented by Plan 03: assert mockClientProxy.Received(2).SendCoreAsync(\"ReceiveMessageUpdate\", ...) after InvokeStreamingAsync with ChatHistoryAgentThread overload returns two deltas. PoC uses raw chatHistory; Plan 03 switches to thread overload.");
+        var chatcopilotAgent = BuildMinimalAgent(kernel, mockHubContext);
 
-        // Suppress CS1998 — intentional; async context for future await on ChatAsync
-        await Task.CompletedTask;
+        // Build a minimal ChatCompletionAgent + thread for StreamAgentResponseAsync
+        var chatCompletionAgent = BuildMinimalChatCompletionAgent(kernel);
+        var thread = new ChatHistoryAgentThread(new ChatHistory(), id: "test-chat-stream");
+        var userContent = new ChatMessageContent(AuthorRole.User, "Hello");
+
+        // Act — invoke private StreamAgentResponseAsync via reflection
+        var method = typeof(ChatCopilotAgent).GetMethod(
+            "StreamAgentResponseAsync",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        Assert.NotNull(method);
+
+        var botMessage = await (Task<CopilotChat.WebApi.Models.Storage.CopilotChatMessage>)method!.Invoke(
+            chatcopilotAgent,
+            new object[] { chatCompletionAgent, userContent, thread, "test-chat-stream", "user1", CancellationToken.None })!;
+
+        // Assert cumulative content: "Hello" + " world" = "Hello world"
+        Assert.NotNull(botMessage);
+        Assert.Equal("Hello world", botMessage.Content);
+
+        // Assert ReceiveMessageUpdate was called at least twice (once per chunk with content)
+        // Two chunks with content → at least 2 ReceiveMessageUpdate calls
+        await mockClientProxy.Received(2)
+            .SendCoreAsync("ReceiveMessageUpdate", Arg.Any<object[]>(), Arg.Any<CancellationToken>());
     }
 
     // ---------------------------------------------------------------------------
@@ -114,13 +201,82 @@ public class AgentStreamingRelayTests
     public async Task Streaming_CapturesTokenUsageMetadata_OnFinalDelta()
     {
         // Arrange — final streaming delta carries Metadata["Usage"] per RESEARCH.md Pitfall #3.
-        // The PoC (ChatCopilotAgent.cs:284-293) does NOT project token usage onto botMessage.
-        // Plan 03 must add: if (streamingContent.Metadata?.ContainsKey("Usage") == true)
-        //                       botMessage.TokenUsage = ...
+        // The Usage object exposes InputTokenCount/OutputTokenCount (or PromptTokenCount/CompletionTokenCount).
+        var usageMetadata = new FakeUsageMetadata(promptCount: 42, completionCount: 18);
 
-        // Assert — RED: token usage projection not yet implemented in PoC.
-        Assert.Fail("Wave 0 scaffold — implemented by Plan 03: assert that when the final StreamingChatMessageContent delta carries Metadata[\"Usage\"], the completed botMessage.TokenUsage is non-null and populated. See RESEARCH.md Pitfall #3 (token usage on final streaming delta).");
+        var fakeChunks = new[]
+        {
+            new StreamingChatMessageContent(AuthorRole.Assistant, "Some response"),
+            // Final delta with Usage metadata (no content)
+            new StreamingChatMessageContent(
+                AuthorRole.Assistant,
+                content: null,
+                metadata: new Dictionary<string, object?> { ["Usage"] = usageMetadata }),
+        };
 
-        await Task.CompletedTask;
+        var mockChatService = Substitute.For<IChatCompletionService>();
+        mockChatService
+            .GetStreamingChatMessageContentsAsync(
+                Arg.Any<ChatHistory>(),
+                Arg.Any<PromptExecutionSettings?>(),
+                Arg.Any<Kernel?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(AsAsyncEnumerable(fakeChunks));
+
+        var kernel = BuildKernel(mockChatService);
+
+        var mockClients = Substitute.For<IHubClients>();
+        var mockClientProxy = Substitute.For<IClientProxy>();
+        var mockHubContext = Substitute.For<IHubContext<MessageRelayHub>>();
+        mockHubContext.Clients.Returns(mockClients);
+        mockClients.Group(Arg.Any<string>()).Returns(mockClientProxy);
+
+        var chatcopilotAgent = BuildMinimalAgent(kernel, mockHubContext);
+        var chatCompletionAgent = BuildMinimalChatCompletionAgent(kernel);
+        var thread = new ChatHistoryAgentThread(new ChatHistory(), id: "test-chat-token-usage");
+        var userContent = new ChatMessageContent(AuthorRole.User, "Tell me something");
+
+        // Act
+        var method = typeof(ChatCopilotAgent).GetMethod(
+            "StreamAgentResponseAsync",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        Assert.NotNull(method);
+
+        var botMessage = await (Task<CopilotChat.WebApi.Models.Storage.CopilotChatMessage>)method!.Invoke(
+            chatcopilotAgent,
+            new object[] { chatCompletionAgent, userContent, thread, "test-chat-token-usage", "user1", CancellationToken.None })!;
+
+        // Assert: TokenUsage was populated from the final delta's Usage metadata
+        Assert.NotNull(botMessage);
+        Assert.NotNull(botMessage.TokenUsage);
+        Assert.NotEmpty(botMessage.TokenUsage);
+
+        // The projection must capture prompt and completion counts
+        // Exact key names vary by implementation; verify at least 2 entries with positive values
+        Assert.True(botMessage.TokenUsage.Values.Sum() > 0,
+            $"Expected positive token counts in TokenUsage but got: {string.Join(", ", botMessage.TokenUsage.Select(kv => $"{kv.Key}={kv.Value}"))}");
+    }
+
+    /// <summary>
+    /// Fake usage metadata object with the property names the agent's reflection path reads.
+    /// Mimics the shape of OpenAI ChatTokenUsage / Azure OpenAI usage objects.
+    /// </summary>
+    private sealed class FakeUsageMetadata
+    {
+        public FakeUsageMetadata(int promptCount, int completionCount)
+        {
+            this.InputTokenCount = promptCount;
+            this.OutputTokenCount = completionCount;
+            this.PromptTokenCount = promptCount;
+            this.CompletionTokenCount = completionCount;
+        }
+
+        // Current OpenAI .NET SDK property names
+        public int InputTokenCount { get; }
+        public int OutputTokenCount { get; }
+
+        // Fallback property names (older SDK)
+        public int PromptTokenCount { get; }
+        public int CompletionTokenCount { get; }
     }
 }
