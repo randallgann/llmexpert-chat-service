@@ -17,7 +17,7 @@ namespace CopilotChat.WebApi.Processes.TranscriptIngest;
 /// Two types (IngestDocumentStep and IngestTranscriptStep) are preserved to maintain
 /// clear event-routing semantics in their respective process graphs.
 /// </summary>
-internal sealed class IngestTranscriptStep : KernelProcessStep
+public sealed class IngestTranscriptStep : KernelProcessStep
 {
     /// <summary>
     /// Ingests the prepared transcript segment into KernelMemory.

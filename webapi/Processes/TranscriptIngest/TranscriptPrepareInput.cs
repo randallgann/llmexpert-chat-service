@@ -7,7 +7,7 @@ namespace CopilotChat.WebApi.Processes.TranscriptIngest;
 /// All fields are primitive-only (string, double, int) — no form-file or stream types.
 /// LocalRuntime serializes KernelProcessEvent.Data across step boundaries via JSON (Pitfall #4).
 /// </summary>
-internal sealed class TranscriptPrepareInput
+public sealed class TranscriptPrepareInput
 {
     /// <summary>Authenticated user ID.</summary>
     public string UserId { get; set; } = string.Empty;

@@ -12,7 +12,7 @@ namespace CopilotChat.WebApi.Processes.TranscriptIngest;
 /// The process graph: PrepareTranscriptStep → IngestTranscriptStep.
 /// One process invocation per transcript segment (segment iteration at controller level).
 /// </summary>
-internal static class TranscriptIngestProcess
+public static class TranscriptIngestProcess
 {
     /// <summary>
     /// Builds and returns the TranscriptIngest KernelProcess.

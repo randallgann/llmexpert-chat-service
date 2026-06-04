@@ -9,7 +9,7 @@ namespace CopilotChat.WebApi.Processes.TranscriptIngest;
 /// IngestTranscriptStep reconstructs the DocumentUploadRequest from these fields.
 /// Tags are pre-formatted by PrepareTranscriptStep and stored as a dictionary.
 /// </summary>
-internal sealed class PreparedTranscriptData
+public sealed class PreparedTranscriptData
 {
     /// <summary>KernelMemory document ID.</summary>
     public string DocumentId { get; set; } = string.Empty;

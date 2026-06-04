@@ -1,4 +1,6 @@
-﻿// Copyright (c) Microsoft. All rights reserved.
+// Copyright (c) Microsoft. All rights reserved.
+
+#pragma warning disable SKEXP0080 // LocalKernelProcessFactory is for evaluation purposes only
 
 using System.IO;
 using System.Text;
@@ -7,10 +9,15 @@ using CopilotChat.WebApi.Extensions;
 using CopilotChat.WebApi.Models.Request;
 using CopilotChat.WebApi.Models.Response;
 using CopilotChat.WebApi.Models.Storage;
+using CopilotChat.WebApi.Processes.TranscriptIngest;
+using CopilotChat.WebApi.Services;
 using CopilotChat.WebApi.Storage;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.KernelMemory;
+using Microsoft.SemanticKernel;
+using Microsoft.SemanticKernel.Process;
 
 namespace CopilotChat.WebApi.Controllers;
 
@@ -26,6 +33,7 @@ public class TranscriptImportController : ControllerBase
     private readonly IAuthInfo _authInfo;
     private readonly Services.QdrantCollectionManager _qdrantCollectionManager;
     private readonly ChatSessionRepository _chatSessionRepository;
+    private readonly IKernelManager _kernelManager;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TranscriptImportController"/> class.
@@ -34,22 +42,26 @@ public class TranscriptImportController : ControllerBase
     /// <param name="authInfo">The authentication info.</param>
     /// <param name="qdrantCollectionManager">The Qdrant collection manager.</param>
     /// <param name="chatSessionRepository">The chat session repository.</param>
+    /// <param name="kernelManager">The kernel manager for per-user kernel access.</param>
     public TranscriptImportController(
         ILogger<TranscriptImportController> logger,
         IAuthInfo authInfo,
         Services.QdrantCollectionManager qdrantCollectionManager,
-        ChatSessionRepository chatSessionRepository)
+        ChatSessionRepository chatSessionRepository,
+        IKernelManager kernelManager)
     {
         this._logger = logger;
         this._authInfo = authInfo;
         this._qdrantCollectionManager = qdrantCollectionManager;
         this._chatSessionRepository = chatSessionRepository;
+        this._kernelManager = kernelManager;
     }
 
     /// <summary>
     /// Imports transcript data into memory for the specified user and channel.
+    /// Each segment is processed by a <see cref="TranscriptIngestProcess"/> invocation
+    /// (PrepareTranscriptStep → IngestTranscriptStep) preserving per-segment exception isolation.
     /// </summary>
-    /// <param name="memoryClient">The kernel memory client.</param>
     /// <param name="request">The import request containing transcript data.</param>
     /// <returns>Import status and collection information.</returns>
     [HttpPost]
@@ -61,7 +73,6 @@ public class TranscriptImportController : ControllerBase
     [ProducesResponseType(StatusCodes.Status500InternalServerError)]
     [Authorize]
     public async Task<IActionResult> ImportTranscriptAsync(
-        [FromServices] IKernelMemory memoryClient,
         [FromBody] ImportTranscriptRequest request)
     {
         try
@@ -89,14 +100,19 @@ public class TranscriptImportController : ControllerBase
             // Note: Channel validation is handled by the calling service (API service)
             // We trust that the API service has already validated user permissions
 
-            // Ensure the collection exists
+            // Get collection name for response (PrepareTranscriptStep will also ensure it exists).
             await this._qdrantCollectionManager.EnsureCollectionExistsAsync(request.UserId, request.ChannelId, "default");
-
-            // Get collection name
             string collectionName = this._qdrantCollectionManager.GetCollectionNameString(request.UserId, request.ChannelId, "default");
 
-            // Generate unique import ID
+            // Generate unique import ID (shared across all segments in this import batch).
             string importId = Guid.NewGuid().ToString();
+
+            // Resolve per-user kernel ONCE outside the loop (T-05-07-03: one kernel per request, no cross-user leak).
+            // contextId for transcripts is channelId per dual-collection arch (CLAUDE.md).
+            Kernel kernel = await this._kernelManager.GetUserKernelAsync(request.UserId, request.ChannelId);
+
+            // Build the process ONCE; start it once per segment (segment iteration at controller level per PATTERNS.md:232).
+            var kp = TranscriptIngestProcess.Build();
 
             // Import each transcript segment
             int successfulImports = 0;
@@ -112,50 +128,30 @@ public class TranscriptImportController : ControllerBase
 
                 try
                 {
-                    // Create document ID with video and segment info
+                    // Create document ID with video and segment info (mirrors legacy pattern at line 116).
                     string documentId = $"video_{request.VideoId}_{i:000}";
 
-                    // Create formatted content with metadata
-                    string formattedContent = $"""
-                        Video: {request.VideoTitle}
-                        URL: {request.VideoUrl}
-                        Time: {segment.StartTime:F1}s - {segment.EndTime:F1}s
-                        
-                        {segment.Text}
-                        """;
-
-                    // Create stream from text content with explicit UTF-8 encoding
-                    using var stream = new MemoryStream();
-                    using var writer = new StreamWriter(stream, Encoding.UTF8, leaveOpen: true);
-                    await writer.WriteAsync(formattedContent);
-                    await writer.FlushAsync();
-                    stream.Position = 0;
-
-                    // Create upload request with metadata
-                    var uploadRequest = new DocumentUploadRequest
+                    // Build the POCO event payload (primitive-only per Pitfall #4).
+                    var prepareInput = new TranscriptPrepareInput
                     {
+                        UserId = request.UserId,
+                        ChannelId = request.ChannelId,
+                        VideoId = request.VideoId,
+                        VideoTitle = request.VideoTitle,
+                        VideoUrl = request.VideoUrl,
+                        StartTime = segment.StartTime,
+                        EndTime = segment.EndTime,
+                        Text = segment.Text,
+                        SegmentIndex = i,
+                        ImportId = importId,
                         DocumentId = documentId,
-                        Index = collectionName,
-                        Files = new List<DocumentUploadRequest.UploadedFile>
-                        {
-                            new($"transcript_{request.VideoId}_{i:000}.txt", stream)
-                        },
-                        Steps = new List<string> { "extract", "partition", "gen_embeddings", "save_records" }
                     };
 
-                    // Add tags
-                    uploadRequest.Tags.Add("user_id", request.UserId);
-                    uploadRequest.Tags.Add("channel_id", request.ChannelId);
-                    uploadRequest.Tags.Add("video_id", request.VideoId);
-                    uploadRequest.Tags.Add("video_title", request.VideoTitle);
-                    uploadRequest.Tags.Add("video_url", request.VideoUrl);
-                    uploadRequest.Tags.Add("start_time", segment.StartTime.ToString("F1"));
-                    uploadRequest.Tags.Add("end_time", segment.EndTime.ToString("F1"));
-                    uploadRequest.Tags.Add("content_type", "video_transcript");
-                    uploadRequest.Tags.Add("import_id", importId);
-
-                    // Import document
-                    await memoryClient.ImportDocumentAsync(uploadRequest);
+                    // One process invocation per segment — preserves per-segment exception-isolation boundary.
+                    await using var running = await LocalKernelProcessFactory.StartAsync(
+                        kp,
+                        kernel,
+                        new KernelProcessEvent { Id = "Start", Data = prepareInput });
 
                     successfulImports++;
 
@@ -205,8 +201,10 @@ public class TranscriptImportController : ControllerBase
     /// <summary>
     /// Imports content data into memory for the specified user and context.
     /// Uses generic content-type-agnostic field names and stores the actual source type in tags.
+    /// Each segment is processed by a <see cref="TranscriptIngestProcess"/> invocation
+    /// (PrepareTranscriptStep → IngestTranscriptStep) via the content ingest path,
+    /// preserving per-segment exception isolation.
     /// </summary>
-    /// <param name="memoryClient">The kernel memory client.</param>
     /// <param name="request">The import request containing content data.</param>
     /// <returns>Import status and collection information.</returns>
     [HttpPost]
@@ -218,7 +216,6 @@ public class TranscriptImportController : ControllerBase
     [ProducesResponseType(StatusCodes.Status500InternalServerError)]
     [Authorize]
     public async Task<IActionResult> ImportContentAsync(
-        [FromServices] IKernelMemory memoryClient,
         [FromBody] ImportContentRequest request)
     {
         try
@@ -251,6 +248,12 @@ public class TranscriptImportController : ControllerBase
 
             // Generate unique import ID
             string importId = Guid.NewGuid().ToString();
+
+            // Resolve per-user kernel ONCE outside the loop (T-05-07-03).
+            Kernel kernel = await this._kernelManager.GetUserKernelAsync(request.UserId, request.ChannelId);
+
+            // Resolve IKernelMemory from per-user kernel services (replaces [FromServices] memoryClient).
+            var kernelMemory = kernel.Services.GetRequiredService<IKernelMemory>();
 
             // Import each content segment
             int successfulImports = 0;
@@ -309,8 +312,8 @@ public class TranscriptImportController : ControllerBase
                     uploadRequest.Tags.Add("content_type", request.SourceType);
                     uploadRequest.Tags.Add("import_id", importId);
 
-                    // Import document
-                    await memoryClient.ImportDocumentAsync(uploadRequest);
+                    // Import document via per-user kernel's IKernelMemory (resolves same singleton from DI).
+                    await kernelMemory.ImportDocumentAsync(uploadRequest);
 
                     successfulImports++;
 
@@ -366,3 +369,5 @@ public class TranscriptImportController : ControllerBase
 
     #endregion
 }
+
+#pragma warning restore SKEXP0080

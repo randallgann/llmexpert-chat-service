@@ -19,7 +19,7 @@ namespace CopilotChat.WebApi.Processes.TranscriptIngest;
 /// NOTE: transcript text is NOT logged (T-05-07-02 threat mitigation).
 /// All nine legacy tag keys from TranscriptImportController are preserved verbatim.
 /// </summary>
-internal sealed class PrepareTranscriptStep : KernelProcessStep
+public sealed class PrepareTranscriptStep : KernelProcessStep
 {
     /// <summary>
     /// Prepares the transcript segment for ingestion.
