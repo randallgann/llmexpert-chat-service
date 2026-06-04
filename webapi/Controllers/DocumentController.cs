@@ -1,5 +1,7 @@
 ﻿// Copyright (c) Microsoft. All rights reserved.
 
+#pragma warning disable SKEXP0080 // LocalKernelProcessFactory is for evaluation purposes only
+
 using System.Globalization;
 using CopilotChat.WebApi.Auth;
 using CopilotChat.WebApi.Extensions;
@@ -8,12 +10,14 @@ using CopilotChat.WebApi.Models.Request;
 using CopilotChat.WebApi.Models.Response;
 using CopilotChat.WebApi.Models.Storage;
 using CopilotChat.WebApi.Options;
+using CopilotChat.WebApi.Processes.DocumentIngest;
 using CopilotChat.WebApi.Services;
 using CopilotChat.WebApi.Storage;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Options;
 using Microsoft.KernelMemory;
+using Microsoft.SemanticKernel;
 
 namespace CopilotChat.WebApi.Controllers;
 
@@ -42,6 +46,7 @@ public class DocumentController : ControllerBase
     private readonly IContentSafetyService _contentSafetyService;
     private readonly ChatSessionRepository _chatSessionRepository;
     private readonly QdrantCollectionManager _qdrantCollectionManager;
+    private readonly IKernelManager _kernelManager;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DocumentImportController"/> class.
@@ -58,7 +63,8 @@ public class DocumentController : ControllerBase
         ChatParticipantRepository participantRepository,
         DocumentTypeProvider documentTypeProvider,
         IContentSafetyService contentSafetyService,
-        QdrantCollectionManager qdrantCollectionManager)
+        QdrantCollectionManager qdrantCollectionManager,
+        IKernelManager kernelManager)
     {
         this._logger = logger;
         this._options = documentMemoryOptions.Value;
@@ -73,6 +79,7 @@ public class DocumentController : ControllerBase
         this._contentSafetyService = contentSafetyService;
         this._chatSessionRepository = sessionRepository; // Reusing sessionRepository for chatSessionRepository
         this._qdrantCollectionManager = qdrantCollectionManager;
+        this._kernelManager = kernelManager;
     }
 
     /// <summary>
@@ -233,33 +240,43 @@ public class DocumentController : ControllerBase
         {
             try
             {
-                using var stream = formFile.OpenReadStream();
-
-                // Get user ID and determine collection name
+                // Get user ID and context ID from the chat session.
                 string userId = this._authInfo.UserId;
-                string collectionName = this._promptOptions.MemoryIndexName;
 
-                // Get the chat session to retrieve contextId
                 ChatSession? chatSession = null;
                 await this._chatSessionRepository.TryFindByIdAsync(chatId.ToString(), callback: v => chatSession = v);
                 string contextId = chatSession?.ContextId ?? "default";
 
-                // Use user-specific collection if userId is available
-                if (!string.IsNullOrEmpty(userId))
-                {
-                    // Ensure the collection exists
-                    await this._qdrantCollectionManager.EnsureCollectionExistsAsync(userId, contextId, "memory");
-                    collectionName = this._qdrantCollectionManager.GetCollectionNameString(userId, contextId, "memory");
-                    this._logger.LogInformation("Using user-specific collection {CollectionName} for document import", collectionName);
-                }
+                // Read file bytes before entering the process — Stream cannot cross
+                // LocalRuntime step boundaries via JSON serialization (Pitfall #4).
+                using var ms = new MemoryStream();
+                await formFile.OpenReadStream().CopyToAsync(ms);
+                var bytes = ms.ToArray();
 
-                await memoryClient.StoreDocumentAsync(
-                    collectionName,
-                    memorySource.Id,
-                    chatId.ToString(),
-                    this._promptOptions.DocumentMemoryName,
+                // Build the POCO event payload (primitive-only per Pitfall #4).
+                var prepareInput = new DocumentPrepareInput
+                {
+                    FileBytes = bytes,
+                    FileName = formFile.FileName,
+                    UserId = userId,
+                    ContextId = contextId,
+                    ChatId = chatId,
+                    MemoryName = this._promptOptions.DocumentMemoryName,
+                    DocumentId = memorySource.Id,
+                };
+
+                // Resolve per-user kernel and run the DocumentIngest process.
+                Kernel kernel = await this._kernelManager.GetUserKernelAsync(userId, contextId);
+                var kp = DocumentIngestProcess.Build();
+                await using var running = await LocalKernelProcessFactory.StartAsync(
+                    kp,
+                    kernel,
+                    new KernelProcessEvent { Id = "Start", Data = prepareInput });
+
+                this._logger.LogInformation(
+                    "Document {FileName} ingested via DocumentIngestProcess for user {UserId}",
                     formFile.FileName,
-                    stream);
+                    userId);
 
                 return true;
             }
@@ -524,3 +541,5 @@ public class DocumentController : ControllerBase
 
     #endregion
 }
+
+#pragma warning restore SKEXP0080
