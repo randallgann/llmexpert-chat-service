@@ -10,7 +10,6 @@
 #pragma warning disable SYSLIB0050 // FormatterServices obsolete in .NET 9+
 #pragma warning disable SKEXP0110  // ChatHistoryAgentThread is for evaluation purposes only
 
-using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -21,7 +20,6 @@ using CopilotChat.WebApi.Options;
 using CopilotChat.WebApi.Services;
 using CopilotChat.WebApi.Storage;
 using Microsoft.AspNetCore.SignalR;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;

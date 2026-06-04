@@ -95,17 +95,16 @@ public class ChatCopilotAgent
         // Build the agent with memory plugin
         var agent = await this.CreateAgentAsync(systemDescription, chatId, userId, contextId, cancellationToken);
 
-        // Build chat history from previous messages
-        var chatHistory = await this.BuildChatHistoryAsync(chatId, cancellationToken);
+        // Build agent thread from previous messages (rehydrates ChatHistory from DB)
+        var thread = await this.BuildAgentThreadAsync(chatId, cancellationToken);
 
-        // Add the current user message with optional images
+        // Prepare the current user message with optional images
         await this.UpdateBotResponseStatusOnClientAsync(chatId, "Processing message", cancellationToken);
         var userContent = this.CreateUserMessageContent(message, images);
-        chatHistory.Add(userContent);
 
-        // Stream the agent response
+        // Stream the agent response using the thread overload
         await this.UpdateBotResponseStatusOnClientAsync(chatId, "Generating response", cancellationToken);
-        var botMessage = await this.StreamAgentResponseAsync(agent, chatHistory, chatId, userId, cancellationToken);
+        var botMessage = await this.StreamAgentResponseAsync(agent, userContent, thread, chatId, userId, cancellationToken);
 
         // Save the bot response
         await this.UpdateBotResponseStatusOnClientAsync(chatId, "Saving response", cancellationToken);
@@ -180,7 +179,7 @@ public class ChatCopilotAgent
             """;
     }
 
-    private async Task<ChatHistory> BuildChatHistoryAsync(string chatId, CancellationToken cancellationToken)
+    private async Task<ChatHistoryAgentThread> BuildAgentThreadAsync(string chatId, CancellationToken cancellationToken)
     {
         var chatHistory = new ChatHistory();
         var messages = await this._chatMessageRepository.FindByChatIdAsync(chatId, 0, 50);
@@ -203,7 +202,9 @@ public class ChatCopilotAgent
             }
         }
 
-        return chatHistory;
+#pragma warning disable SKEXP0110 // Type is for evaluation purposes only
+        return new ChatHistoryAgentThread(chatHistory, id: chatId);
+#pragma warning restore SKEXP0110
     }
 
     private ChatMessageContent CreateUserMessageContent(string message, List<ImageReference>? images)
@@ -262,7 +263,8 @@ public class ChatCopilotAgent
 
     private async Task<CopilotChatMessage> StreamAgentResponseAsync(
         ChatCompletionAgent agent,
-        ChatHistory chatHistory,
+        ChatMessageContent userContent,
+        ChatHistoryAgentThread thread,
         string chatId,
         string userId,
         CancellationToken cancellationToken)
@@ -280,8 +282,8 @@ public class ChatCopilotAgent
             .SendAsync("ReceiveMessage", chatId, userId, botMessage, cancellationToken);
 
 #pragma warning disable SKEXP0110 // Type is for evaluation purposes only
-        // Stream the response - InvokeStreamingAsync returns StreamingChatMessageContent
-        await foreach (StreamingChatMessageContent streamingContent in agent.InvokeStreamingAsync(chatHistory, cancellationToken: cancellationToken))
+        // Stream the response using the thread overload — thread records user+assistant messages automatically
+        await foreach (StreamingChatMessageContent streamingContent in agent.InvokeStreamingAsync(new[] { userContent }, thread, cancellationToken: cancellationToken))
         {
             if (streamingContent.Content != null)
             {
