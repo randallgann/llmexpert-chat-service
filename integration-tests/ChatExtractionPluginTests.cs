@@ -1,26 +1,64 @@
 // Copyright (c) Microsoft. All rights reserved.
 
-// Phase 5 — Wave 0 test scaffold for AGT-05
+// Phase 5 — Plan 04 GREEN tests for AGT-05
 //
 // AGT-05: Audience and intent extraction functions are promoted to [KernelFunction]s
-//         on a new ChatExtractionPlugin. The functions must be discoverable via
-//         KernelPluginFactory.CreateFromObject and resolvable by name.
-//
-// These tests are RED — ChatExtractionPlugin does not exist until Plan 04 creates it.
-// Do NOT add a using/reference to the non-existent namespace.
+//         on ChatExtractionPlugin.  These tests verify discoverability via
+//         KernelPluginFactory.CreateFromObject.
 
-using System.Threading.Tasks;
+using CopilotChat.WebApi.Agents;
+using CopilotChat.WebApi.Options;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
+using NSubstitute;
 using Xunit;
 
 namespace CopilotChat.IntegrationTests;
 
 /// <summary>
 /// AGT-05: ChatExtractionPlugin KernelFunction discoverability.
-/// [Trait("Category","Phase5")] — RED until Plan 04 creates ChatExtractionPlugin.
+/// [Trait("Category","Phase5")]
 /// </summary>
 public class ChatExtractionPluginTests
 {
+    // ---------------------------------------------------------------------------
+    // Shared helpers
+    // ---------------------------------------------------------------------------
+
+    private static ChatExtractionPlugin CreatePlugin()
+    {
+        var promptOptions = new PromptsOptions
+        {
+            CompletionTokenLimit = 8192,
+            ResponseTokenLimit = 1024,
+            FunctionCallingTokenLimit = 512,
+            KnowledgeCutoffDate = "April 2024",
+            InitialBotMessage = "Hello",
+            SystemDescription = "You are a helpful assistant.",
+            SystemResponse = "Respond helpfully.",
+            SystemIntent = "Identify the user intent.",
+            SystemIntentContinuation = "Continue identifying the user intent.",
+            SystemAudience = "Identify the audience.",
+            SystemAudienceContinuation = "Continue identifying the audience.",
+            MemoryIndexName = "chat-memory",
+            DocumentMemoryName = "DocumentMemory",
+            SystemCognitive = "Cognitive system prompt.",
+            MemoryFormat = "Memory format.",
+            MemoryAntiHallucination = "Anti-hallucination.",
+            MemoryContinuation = "Memory continuation.",
+            LongTermMemoryName = "LongTermMemory",
+            LongTermMemoryExtraction = "Extract long-term memories.",
+            WorkingMemoryName = "WorkingMemory",
+            WorkingMemoryExtraction = "Extract working memories.",
+        };
+
+        var options = Options.Create(promptOptions);
+        var logger = Substitute.For<ILogger<ChatExtractionPlugin>>();
+
+        return new ChatExtractionPlugin(options, logger);
+    }
+
     // ---------------------------------------------------------------------------
     // AGT-05 Test 1: ExtractAudienceAsync is exposed as a [KernelFunction]
     // ---------------------------------------------------------------------------
@@ -29,16 +67,16 @@ public class ChatExtractionPluginTests
     [Trait("Category", "Phase5")]
     public void ChatExtractionPlugin_ExposesAudienceExtraction_AsKernelFunction()
     {
-        // Arrange + Act — RED: ChatExtractionPlugin does not exist yet.
-        // Plan 04 will create webapi/Agents/ChatExtractionPlugin.cs with:
-        //   [KernelFunction("ExtractAudienceAsync")]
-        //   public Task<string> ExtractAudienceAsync(...)
-        //
-        // When Plan 04 ships, the test body becomes:
-        //   var plugin = new ChatExtractionPlugin(...);
-        //   var kernelPlugin = KernelPluginFactory.CreateFromObject(plugin);
-        //   Assert.True(kernelPlugin.Contains("ExtractAudienceAsync"));
-        Assert.Fail("Wave 0 scaffold — implemented by Plan 04: KernelPluginFactory.CreateFromObject(new ChatExtractionPlugin(...)) must resolve plugin[\"ExtractAudienceAsync\"]. ChatExtractionPlugin does not exist until Plan 04.");
+        // Arrange
+        var plugin = CreatePlugin();
+
+        // Act — create a KernelPlugin from the ChatExtractionPlugin instance
+        var kernelPlugin = KernelPluginFactory.CreateFromObject(plugin);
+
+        // Assert — ExtractAudienceAsync is discoverable by the agent runtime
+        Assert.True(
+            kernelPlugin.Contains("ExtractAudienceAsync"),
+            "Expected kernelPlugin to contain a function named 'ExtractAudienceAsync'.");
     }
 
     // ---------------------------------------------------------------------------
@@ -49,15 +87,15 @@ public class ChatExtractionPluginTests
     [Trait("Category", "Phase5")]
     public void ChatExtractionPlugin_ExposesIntentExtraction_AsKernelFunction()
     {
-        // Arrange + Act — RED: ChatExtractionPlugin does not exist yet.
-        // Plan 04 will create webapi/Agents/ChatExtractionPlugin.cs with:
-        //   [KernelFunction("ExtractUserIntentAsync")]
-        //   public Task<string> ExtractUserIntentAsync(...)
-        //
-        // When Plan 04 ships, the test body becomes:
-        //   var plugin = new ChatExtractionPlugin(...);
-        //   var kernelPlugin = KernelPluginFactory.CreateFromObject(plugin);
-        //   Assert.True(kernelPlugin.Contains("ExtractUserIntentAsync"));
-        Assert.Fail("Wave 0 scaffold — implemented by Plan 04: KernelPluginFactory.CreateFromObject(new ChatExtractionPlugin(...)) must resolve plugin[\"ExtractUserIntentAsync\"]. ChatExtractionPlugin does not exist until Plan 04.");
+        // Arrange
+        var plugin = CreatePlugin();
+
+        // Act — create a KernelPlugin from the ChatExtractionPlugin instance
+        var kernelPlugin = KernelPluginFactory.CreateFromObject(plugin);
+
+        // Assert — ExtractUserIntentAsync is discoverable by the agent runtime
+        Assert.True(
+            kernelPlugin.Contains("ExtractUserIntentAsync"),
+            "Expected kernelPlugin to contain a function named 'ExtractUserIntentAsync'.");
     }
 }

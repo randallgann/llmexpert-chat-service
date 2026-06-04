@@ -332,6 +332,7 @@ public static class CopilotChatServiceExtensions
 
         // Phase 5 — Agent path
         services.AddScoped<AgentMemoryPlugin>();
+        services.AddScoped<ChatExtractionPlugin>();
         services.AddScoped<IChatCopilotAgentFactory, ChatCopilotAgentFactory>();
 
         // Register the kernel cleanup service
