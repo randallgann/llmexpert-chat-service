@@ -291,6 +291,30 @@ public class ChatCopilotAgent
                 await this._messageRelayHubContext.Clients.Group(chatId)
                     .SendAsync("ReceiveMessageUpdate", botMessage, cancellationToken);
             }
+
+            // Capture TokenUsage from the final delta's Metadata (RESEARCH.md Pitfall #3).
+            // Provider-agnostic: use reflection to read InputTokenCount/OutputTokenCount
+            // (current OpenAI .NET SDK names) with fallback to PromptTokenCount/CompletionTokenCount.
+            if (streamingContent.Metadata is { } meta && meta.TryGetValue("Usage", out var usageObj) && usageObj is not null)
+            {
+                var usageType = usageObj.GetType();
+                var promptCount = TryGetTokenCountProperty(usageType, usageObj, "InputTokenCount")
+                                  ?? TryGetTokenCountProperty(usageType, usageObj, "PromptTokenCount")
+                                  ?? 0;
+                var completionCount = TryGetTokenCountProperty(usageType, usageObj, "OutputTokenCount")
+                                      ?? TryGetTokenCountProperty(usageType, usageObj, "CompletionTokenCount")
+                                      ?? 0;
+
+                if (promptCount > 0 || completionCount > 0)
+                {
+                    // Use the same key naming convention as ChatPlugin.GetTokenUsages / TokenUtils.SemanticFunctions
+                    // so the frontend receives a consistently shaped TokenUsage dictionary.
+                    botMessage.TokenUsage = new Dictionary<string, int>
+                    {
+                        ["responseCompletion"] = promptCount + completionCount,
+                    };
+                }
+            }
         }
 #pragma warning restore SKEXP0110
 
@@ -305,6 +329,23 @@ public class ChatCopilotAgent
             .SendAsync("ReceiveMessageUpdate", botMessage, cancellationToken);
 
         return botMessage;
+    }
+
+    /// <summary>
+    /// Provider-agnostic helper: reads an integer property from a usage metadata object by name.
+    /// Returns null if the property does not exist on the type.
+    /// Used to project streaming token usage metadata onto botMessage.TokenUsage without
+    /// introducing a hard dependency on any specific OpenAI .NET SDK type.
+    /// </summary>
+    private static int? TryGetTokenCountProperty(Type type, object instance, string propertyName)
+    {
+        var prop = type.GetProperty(propertyName, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+        if (prop == null || !typeof(int).IsAssignableFrom(prop.PropertyType))
+        {
+            return null;
+        }
+
+        return (int?)prop.GetValue(instance);
     }
 
     private async Task<string> GetSystemDescriptionAsync(ChatSession chatSession, string userId, string contextId)

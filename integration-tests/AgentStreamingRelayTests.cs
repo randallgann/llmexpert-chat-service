@@ -186,9 +186,10 @@ public class AgentStreamingRelayTests
         Assert.NotNull(botMessage);
         Assert.Equal("Hello world", botMessage.Content);
 
-        // Assert ReceiveMessageUpdate was called at least twice (once per chunk with content)
-        // Two chunks with content → at least 2 ReceiveMessageUpdate calls
-        await mockClientProxy.Received(2)
+        // Assert ReceiveMessageUpdate was called 3 times:
+        //  - once per content chunk (2 chunks) inside the streaming loop
+        //  - once for the final update after citations and TokenUsage are resolved
+        await mockClientProxy.Received(3)
             .SendCoreAsync("ReceiveMessageUpdate", Arg.Any<object[]>(), Arg.Any<CancellationToken>());
     }
 
