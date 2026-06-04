@@ -11,7 +11,7 @@ namespace CopilotChat.WebApi.Processes.DocumentIngest;
 /// Encapsulates ProcessBuilder construction to isolate Process Framework alpha API churn (Pitfall #5).
 /// The process graph: PrepareDocumentStep → IngestDocumentStep.
 /// </summary>
-internal static class DocumentIngestProcess
+public static class DocumentIngestProcess
 {
     /// <summary>
     /// Builds and returns the DocumentIngest KernelProcess.
@@ -22,8 +22,8 @@ internal static class DocumentIngestProcess
     {
         ProcessBuilder builder = new("DocumentIngest");
 
-        ProcessStepBuilder<PrepareDocumentStep> prepare = builder.AddStepFromType<PrepareDocumentStep>();
-        ProcessStepBuilder<IngestDocumentStep> ingest = builder.AddStepFromType<IngestDocumentStep>();
+        var prepare = builder.AddStepFromType<PrepareDocumentStep>();
+        var ingest = builder.AddStepFromType<IngestDocumentStep>();
 
         builder.OnInputEvent("Start").SendEventTo(new ProcessFunctionTargetBuilder(prepare));
         prepare.OnFunctionResult().SendEventTo(new ProcessFunctionTargetBuilder(ingest));

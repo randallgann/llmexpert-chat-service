@@ -8,7 +8,7 @@ namespace CopilotChat.WebApi.Processes.DocumentIngest;
 /// event bus can transport them across the step boundary without error.
 /// IngestDocumentStep reconstructs the DocumentUploadRequest from these fields.
 /// </summary>
-internal sealed class PreparedDocumentData
+public sealed class PreparedDocumentData
 {
     /// <summary>KernelMemory document ID.</summary>
     public string DocumentId { get; set; } = string.Empty;

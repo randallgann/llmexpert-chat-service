@@ -14,7 +14,7 @@ namespace CopilotChat.WebApi.Processes.DocumentIngest;
 /// Per ADR-001, chunk + embed + store collapse to this single KernelMemory call — no custom
 /// chunking or embedding is performed outside KernelMemory.
 /// </summary>
-internal sealed class IngestDocumentStep : KernelProcessStep
+public sealed class IngestDocumentStep : KernelProcessStep
 {
     /// <summary>
     /// Ingests the prepared document into KernelMemory.
@@ -53,7 +53,7 @@ internal sealed class IngestDocumentStep : KernelProcessStep
         uploadRequest.Tags.Add("memory", preparedData.MemoryName);
 
         // Single ImportDocumentAsync call — ADR-001 invariant (chunk+embed+store collapse to one KM call).
-        return await memoryClient.ImportDocumentAsync(uploadRequest, cancellationToken: default);
+        return await memoryClient.ImportDocumentAsync(uploadRequest, context: null, cancellationToken: default);
     }
 }
 

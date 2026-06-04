@@ -7,7 +7,7 @@ namespace CopilotChat.WebApi.Processes.DocumentIngest;
 /// All fields are primitive-only (byte[], string, Guid) — no form-file or stream types.
 /// LocalRuntime serializes KernelProcessEvent.Data across step boundaries via JSON (Pitfall #4).
 /// </summary>
-internal sealed class DocumentPrepareInput
+public sealed class DocumentPrepareInput
 {
     /// <summary>Raw file bytes read from the uploaded form file before entering the process.</summary>
     public byte[] FileBytes { get; set; } = Array.Empty<byte>();

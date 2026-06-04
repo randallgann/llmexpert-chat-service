@@ -15,7 +15,7 @@ namespace CopilotChat.WebApi.Processes.DocumentIngest;
 /// The stream is NOT opened here — bytes are forwarded as-is to keep the intermediate
 /// payload JSON-serializable across the LocalRuntime step boundary (Pitfall #4).
 /// </summary>
-internal sealed class PrepareDocumentStep : KernelProcessStep
+public sealed class PrepareDocumentStep : KernelProcessStep
 {
     /// <summary>
     /// Prepares the document for ingestion.
@@ -36,7 +36,8 @@ internal sealed class PrepareDocumentStep : KernelProcessStep
         Kernel kernel,
         DocumentPrepareInput input)
     {
-        var qdrantCollectionManager = kernel.Services.GetRequiredService<QdrantCollectionManager>();
+        // Use IQdrantCollectionManager (interface) to allow test mocking without Qdrant infrastructure.
+        var qdrantCollectionManager = kernel.Services.GetRequiredService<IQdrantCollectionManager>();
 
         // Ensure the user-specific "memory" collection exists (dual-collection arch: documents use "memory" type).
         await qdrantCollectionManager.EnsureCollectionExistsAsync(input.UserId, input.ContextId, "memory");
