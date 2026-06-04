@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using CopilotChat.WebApi.Agents;
 using CopilotChat.WebApi.Auth;
 using CopilotChat.WebApi.Hubs;
 using CopilotChat.WebApi.Models.Request;
@@ -16,6 +17,7 @@ using CopilotChat.WebApi.Services;
 using CopilotChat.WebApi.Storage;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.Graph;
 using Microsoft.Kiota.Abstractions.Authentication;
@@ -145,6 +147,54 @@ public class ChatController : ControllerBase, IDisposable
 
         // Register hosted plugins that have been enabled
         await this.RegisterHostedFunctionsAsync(kernel, chat!.EnabledPlugins);
+
+        // Import ChatExtractionPlugin unconditionally so both paths (agent and legacy) share the
+        // same kernel surface. The legacy ChatPlugin path ignores it; the agent path relies on it
+        // for audience/intent extraction (AGT-05). Resolved from the scoped DI container so that
+        // ActivatorUtilities honours the per-request scope lifetime (Plan 04 registered it Scoped).
+        var extractionPlugin = this.HttpContext.RequestServices.GetRequiredService<ChatExtractionPlugin>();
+        kernel.ImportPluginFromObject(extractionPlugin, "Extraction");
+
+        // Feature-flag branch — UseAgentOrchestration (Plan 05 / AGT-04).
+        // ORDERING INVARIANT (RESEARCH.md Pitfall #2): this branch sits AFTER
+        // RegisterFunctionsAsync and RegisterHostedFunctionsAsync so the kernel already
+        // carries GitHub/Jira/MsGraph/Time + Extraction plugins when the agent clones it
+        // inside ChatCopilotAgent.CreateAgentAsync (kernel.Clone() at line 128).
+        if (this._serviceOptions.UseAgentOrchestration)
+        {
+            var agentFactory = this.HttpContext.RequestServices.GetRequiredService<IChatCopilotAgentFactory>();
+            var agent = agentFactory.Create(kernel);
+
+            try
+            {
+                using CancellationTokenSource? agentCts = this._serviceOptions.TimeoutLimitInS is not null
+                    ? new CancellationTokenSource(TimeSpan.FromSeconds((double)this._serviceOptions.TimeoutLimitInS))
+                    : null;
+
+                var botMessage = await agent.ChatAsync(
+                    ask.Input,
+                    authInfo.UserId,
+                    authInfo.Name,
+                    chatIdString,
+                    contextId,
+                    ask.Images,
+                    agentCts?.Token ?? default);
+
+                // Return AskResult with the same shape as the legacy path so the frontend
+                // receives a consistent response regardless of which path was active.
+                // (T-05-05-02 mitigation: response shape parity with kernel.InvokeAsync path.)
+                return this.Ok(new AskResult
+                {
+                    Value = botMessage.Content,
+                    Variables = contextVariables.Select(v => new KeyValuePair<string, object?>(v.Key, v.Value))
+                });
+            }
+            catch (OperationCanceledException)
+            {
+                this._logger.LogError("The agent ChatAsync operation timed out for chat {ChatId}.", chatIdString);
+                return this.StatusCode(StatusCodes.Status504GatewayTimeout, $"The agent chat operation timed out.");
+            }
+        }
 
         // Get the function to invoke
         KernelFunction? chatFunction = kernel.Plugins.GetFunction(ChatPluginName, ChatFunctionName);
