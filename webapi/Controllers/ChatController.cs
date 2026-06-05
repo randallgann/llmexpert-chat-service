@@ -148,12 +148,17 @@ public class ChatController : ControllerBase, IDisposable
         // Register hosted plugins that have been enabled
         await this.RegisterHostedFunctionsAsync(kernel, chat!.EnabledPlugins);
 
-        // Import ChatExtractionPlugin unconditionally so both paths (agent and legacy) share the
-        // same kernel surface. The legacy ChatPlugin path ignores it; the agent path relies on it
-        // for audience/intent extraction (AGT-05). Resolved from the scoped DI container so that
-        // ActivatorUtilities honours the per-request scope lifetime (Plan 04 registered it Scoped).
-        var extractionPlugin = this.HttpContext.RequestServices.GetRequiredService<ChatExtractionPlugin>();
-        kernel.ImportPluginFromObject(extractionPlugin, "Extraction");
+        // Import ChatExtractionPlugin so the agent path can call audience/intent extraction (AGT-05).
+        // The kernel returned by KernelManager.GetUserKernelAsync is CACHED and REUSED per
+        // user+context, so this import MUST be guarded: SK's KernelPluginCollection throws an
+        // ArgumentException when a plugin name is added a second time, which would crash every
+        // request after the first — including the default legacy path, since this runs before the
+        // UseAgentOrchestration branch (CR-01). The legacy ChatPlugin path ignores this plugin.
+        if (!kernel.Plugins.Contains("Extraction"))
+        {
+            var extractionPlugin = this.HttpContext.RequestServices.GetRequiredService<ChatExtractionPlugin>();
+            kernel.ImportPluginFromObject(extractionPlugin, "Extraction");
+        }
 
         // Feature-flag branch — UseAgentOrchestration (Plan 05 / AGT-04).
         // ORDERING INVARIANT (RESEARCH.md Pitfall #2): this branch sits AFTER
