@@ -2,12 +2,14 @@
 
 using System.ComponentModel;
 using System.Text;
+using System.Text.Json;
 using CopilotChat.WebApi.Extensions;
 using CopilotChat.WebApi.Models.Storage;
 using CopilotChat.WebApi.Options;
 using CopilotChat.WebApi.Plugins.Utils;
 using CopilotChat.WebApi.Services;
 using CopilotChat.WebApi.Storage;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.KernelMemory;
 
@@ -116,6 +118,14 @@ public class KernelMemoryRetriever
         // Wait for all tasks to complete.
         await Task.WhenAll(tasks);
 
+        // DIAG-03: Emit one structured result-set log line after all parallel searches complete.
+        // Guarded by IsEnabled to avoid JSON allocation overhead when debug logging is off.
+        if (this._logger.IsEnabled(LogLevel.Debug))
+        {
+            var resultEvent = QdrantDiagnostics.BuildResultEvent(query, relevantMemories);
+            this._logger.LogDebug("QDRANT_RESULTS {Event}", System.Text.Json.JsonSerializer.Serialize(resultEvent));
+        }
+
         var builderMemory = new StringBuilder();
         IDictionary<string, CitationSource> citationMap = new Dictionary<string, CitationSource>(StringComparer.OrdinalIgnoreCase);
 
@@ -207,11 +217,18 @@ public class KernelMemoryRetriever
                     collectionName, userId, contextId);
             }
 
+            var relevanceThresholdA = this.CalculateRelevanceThreshold(memoryName, chatSession!.MemoryBalance);
+            var filtersA = new { chatId = isGlobalMemory ? DocumentMemoryOptions.GlobalDocumentChatId.ToString() : chatId, memoryName };
+
+            // DIAG-02: Emit one structured query log line at Debug level (site A — memory collection).
+            this._logger.LogDebug("QDRANT_QUERY {Event}", System.Text.Json.JsonSerializer.Serialize(
+                QdrantDiagnostics.BuildQueryEvent(collectionName, query, relevanceThresholdA, -1, filtersA)));
+
             var searchResult =
                 await this._memoryClient.SearchMemoryAsync(
                     collectionName,
                     query,
-                    this.CalculateRelevanceThreshold(memoryName, chatSession!.MemoryBalance),
+                    relevanceThresholdA,
                     isGlobalMemory ? DocumentMemoryOptions.GlobalDocumentChatId.ToString() : chatId,
                     memoryName);
 
@@ -241,11 +258,17 @@ public class KernelMemoryRetriever
 
             // Use a lower relevance threshold for transcript content to be more permissive
             // Don't filter by chatId or memoryName since transcript content has different tag structure
+            const float transcriptRelevanceThreshold = 0.3f; // More permissive than DocumentMemoryMinRelevance (0.66)
+
+            // DIAG-02: Emit one structured query log line at Debug level (site B — transcript/default collection).
+            this._logger.LogDebug("QDRANT_QUERY {Event}", System.Text.Json.JsonSerializer.Serialize(
+                QdrantDiagnostics.BuildQueryEvent(collectionName, query, transcriptRelevanceThreshold, -1, null)));
+
             var searchResult =
                 await this._memoryClient.SearchMemoryAsync(
                     collectionName,
                     query,
-                    0.3f, // Lower threshold for transcript content - more permissive than DocumentMemoryMinRelevance (0.66)
+                    transcriptRelevanceThreshold,
                     null, // Don't filter by document ID for transcript content
                     null); // Don't filter by memory name for transcript content
 
