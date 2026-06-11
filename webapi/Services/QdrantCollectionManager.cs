@@ -327,18 +327,24 @@ public class QdrantCollectionManager : IQdrantCollectionManager
 
     private class QdrantCollectionsResponse
     {
+        // Qdrant returns lowercase JSON keys ("result"/"collections"/"name"); System.Text.Json
+        // is case-sensitive by default, so these attributes are required for binding (without
+        // them Result stays null and the audit silently reports 0 collections). Status/Time are
+        // intentionally left unmapped — they are unused and Qdrant types them (string "ok",
+        // numeric time) incompatibly with these property types, which would throw if bound.
+        [JsonPropertyName("result")]
         public CollectionsResult? Result { get; set; }
-        public bool Status { get; set; }
-        public string? Time { get; set; }
     }
 
     private class CollectionsResult
     {
+        [JsonPropertyName("collections")]
         public List<CollectionInfo>? Collections { get; set; }
     }
 
     private class CollectionInfo
     {
+        [JsonPropertyName("name")]
         public string Name { get; set; } = string.Empty;
     }
 
