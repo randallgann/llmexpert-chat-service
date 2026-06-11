@@ -160,6 +160,72 @@ public class QdrantCollectionManager : IQdrantCollectionManager
     }
 
     /// <summary>
+    /// Scroll (sample) up to <paramref name="sampleSize"/> points from the specified Qdrant collection,
+    /// returning each point's payload as a dictionary of raw payload key-value pairs.
+    /// Reuses <c>_httpClient</c>, <c>_qdrantEndpoint</c>, and <c>_qdrantApiKey</c> — no new
+    /// <c>HttpClient</c> is constructed.
+    /// </summary>
+    /// <param name="collectionName">The Qdrant collection name to scroll.</param>
+    /// <param name="sampleSize">Maximum number of points to retrieve. Must be in the range 1..200.</param>
+    /// <returns>
+    /// A list of payload dictionaries (one per sampled point).
+    /// Returns an empty list if the collection is empty or the scroll request fails.
+    /// </returns>
+    public async Task<List<Dictionary<string, JsonElement>>> ScrollPointsAsync(string collectionName, int sampleSize)
+    {
+        try
+        {
+            var scrollBody = JsonSerializer.Serialize(new
+            {
+                limit = sampleSize,
+                with_payload = true,
+                with_vector = false
+            });
+
+            var request = new HttpRequestMessage(HttpMethod.Post,
+                $"{this._qdrantEndpoint}/collections/{collectionName}/points/scroll");
+            request.Content = new StringContent(scrollBody, Encoding.UTF8, "application/json");
+
+            if (!string.IsNullOrEmpty(this._qdrantApiKey))
+            {
+                request.Headers.Add("api-key", this._qdrantApiKey);
+            }
+
+            var response = await this._httpClient.SendAsync(request);
+            if (!response.IsSuccessStatusCode)
+            {
+                this._logger.LogWarning("Failed to scroll collection {CollectionName}: {StatusCode}",
+                    collectionName, response.StatusCode);
+                return new List<Dictionary<string, JsonElement>>();
+            }
+
+            var content = await response.Content.ReadAsStringAsync();
+            var scrollResult = JsonSerializer.Deserialize<QdrantScrollResponse>(content);
+
+            if (scrollResult?.Result?.Points == null)
+            {
+                return new List<Dictionary<string, JsonElement>>();
+            }
+
+            var payloads = new List<Dictionary<string, JsonElement>>();
+            foreach (var point in scrollResult.Result.Points)
+            {
+                if (point.Payload != null)
+                {
+                    payloads.Add(point.Payload);
+                }
+            }
+
+            return payloads;
+        }
+        catch (Exception ex)
+        {
+            this._logger.LogError(ex, "Error scrolling collection {CollectionName}", collectionName);
+            return new List<Dictionary<string, JsonElement>>();
+        }
+    }
+
+    /// <summary>
     /// List all collections.
     /// </summary>
     /// <returns>A list of collection names</returns>
@@ -274,6 +340,27 @@ public class QdrantCollectionManager : IQdrantCollectionManager
     private class CollectionInfo
     {
         public string Name { get; set; } = string.Empty;
+    }
+
+    private class QdrantScrollResponse
+    {
+        [JsonPropertyName("result")]
+        public ScrollResult? Result { get; set; }
+    }
+
+    private class ScrollResult
+    {
+        [JsonPropertyName("points")]
+        public List<QdrantPoint>? Points { get; set; }
+    }
+
+    private class QdrantPoint
+    {
+        [JsonPropertyName("id")]
+        public JsonElement Id { get; set; }
+
+        [JsonPropertyName("payload")]
+        public Dictionary<string, JsonElement>? Payload { get; set; }
     }
 
     private class CreateCollectionRequest

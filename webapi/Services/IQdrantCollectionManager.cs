@@ -51,4 +51,18 @@ public interface IQdrantCollectionManager
     /// </summary>
     /// <returns>A list of collection names.</returns>
     Task<IEnumerable<string>> ListCollectionsAsync();
+
+    /// <summary>
+    /// Scroll (sample) up to <paramref name="sampleSize"/> points from the specified Qdrant collection,
+    /// returning each point's payload as a dictionary of raw payload key-value pairs.
+    /// Reuses the internal <c>HttpClient</c>, endpoint, and API key already wired by this manager —
+    /// no new <c>HttpClient</c> is constructed.
+    /// </summary>
+    /// <param name="collectionName">The Qdrant collection name to scroll.</param>
+    /// <param name="sampleSize">Maximum number of points to retrieve. Must be in the range 1..200.</param>
+    /// <returns>
+    /// A list of payload dictionaries (one per sampled point).
+    /// Returns an empty list if the collection is empty or the scroll request fails.
+    /// </returns>
+    Task<List<Dictionary<string, System.Text.Json.JsonElement>>> ScrollPointsAsync(string collectionName, int sampleSize);
 }
