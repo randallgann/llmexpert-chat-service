@@ -47,6 +47,20 @@ public class ImportContentRequest
     public string SourceType { get; set; } = "unknown";
 
     /// <summary>
+    /// The human-readable channel or source name (e.g. "My Tech Channel", "Uploads").
+    /// Used as the "channel_name" Qdrant payload tag. Null-safe — tag is only written if non-empty.
+    /// </summary>
+    [JsonPropertyName("channelName")]
+    public string? ChannelName { get; set; }
+
+    /// <summary>
+    /// ISO 8601 date string for the content publication or library-add date.
+    /// Used as the "upload_date" Qdrant payload tag. Falls back to createdAt for documents.
+    /// </summary>
+    [JsonPropertyName("uploadDate")]
+    public string? UploadDate { get; set; }
+
+    /// <summary>
     /// The content segments to import.
     /// </summary>
     [JsonPropertyName("segments")]

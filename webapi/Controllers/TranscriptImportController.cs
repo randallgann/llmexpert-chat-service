@@ -312,6 +312,20 @@ public class TranscriptImportController : ControllerBase
                     uploadRequest.Tags.Add("content_type", request.SourceType);
                     uploadRequest.Tags.Add("import_id", importId);
 
+                    // META-02: channel_name and upload_date enrichment tags (guarded — only written when non-empty)
+                    if (!string.IsNullOrEmpty(request.ChannelName))
+                    {
+                        uploadRequest.Tags.Add("channel_name", request.ChannelName);
+                    }
+
+                    if (!string.IsNullOrEmpty(request.UploadDate))
+                    {
+                        uploadRequest.Tags.Add("upload_date", request.UploadDate);
+                    }
+
+                    // timestamp_position: per-segment alias of start_time for Phase 21 source citation clarity
+                    uploadRequest.Tags.Add("timestamp_position", segment.StartTime.ToString("F1"));
+
                     // Import document via per-user kernel's IKernelMemory (resolves same singleton from DI).
                     await kernelMemory.ImportDocumentAsync(uploadRequest);
 
