@@ -8,7 +8,9 @@ using CopilotChat.WebApi.Models.Request;
 using CopilotChat.WebApi.Models.Response;
 using CopilotChat.WebApi.Models.Storage;
 using CopilotChat.WebApi.Options;
+using CopilotChat.WebApi.Plugins.KbStats;
 using CopilotChat.WebApi.Services;
+using CopilotChat.WebApi.Services.KbStatsBackend;
 using CopilotChat.WebApi.Storage;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
@@ -131,6 +133,11 @@ public class AgentChatController : ControllerBase
             qdrantCollectionManager,
             memoryPluginLogger);
 
+        // Create the KbStats plugin (Phase 20: metadata queries)
+        var kbStatsBackend = this.HttpContext.RequestServices.GetRequiredService<IKbStatsBackend>();
+        var kbStatsPluginLogger = this.HttpContext.RequestServices.GetRequiredService<ILogger<KbStatsPlugin>>();
+        var kbStatsPlugin = new KbStatsPlugin(kbStatsBackend, kbStatsPluginLogger);
+
         // Create the agent
         var agentLogger = this.HttpContext.RequestServices.GetRequiredService<ILogger<ChatCopilotAgent>>();
         var agent = new ChatCopilotAgent(
@@ -140,6 +147,7 @@ public class AgentChatController : ControllerBase
             messageRelayHubContext,
             promptOptions,
             memoryPlugin,
+            kbStatsPlugin,
             userKernelConfigRepository,
             agentLogger);
 

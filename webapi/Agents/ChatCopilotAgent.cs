@@ -8,6 +8,7 @@ using CopilotChat.WebApi.Models.Request;
 using CopilotChat.WebApi.Models.Response;
 using CopilotChat.WebApi.Models.Storage;
 using CopilotChat.WebApi.Options;
+using CopilotChat.WebApi.Plugins.KbStats;
 using CopilotChat.WebApi.Storage;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Options;
@@ -38,6 +39,7 @@ public class ChatCopilotAgent
     private readonly IHubContext<MessageRelayHub> _messageRelayHubContext;
     private readonly PromptsOptions _promptOptions;
     private readonly AgentMemoryPlugin _memoryPlugin;
+    private readonly KbStatsPlugin _kbStatsPlugin;
     private readonly IUserKernelConfigRepository _userKernelConfigRepository;
     private readonly ILogger<ChatCopilotAgent> _logger;
 
@@ -48,6 +50,7 @@ public class ChatCopilotAgent
         IHubContext<MessageRelayHub> messageRelayHubContext,
         IOptions<PromptsOptions> promptOptions,
         AgentMemoryPlugin memoryPlugin,
+        KbStatsPlugin kbStatsPlugin,
         IUserKernelConfigRepository userKernelConfigRepository,
         ILogger<ChatCopilotAgent> logger)
     {
@@ -57,6 +60,7 @@ public class ChatCopilotAgent
         this._messageRelayHubContext = messageRelayHubContext;
         this._promptOptions = promptOptions.Value;
         this._memoryPlugin = memoryPlugin;
+        this._kbStatsPlugin = kbStatsPlugin;
         this._userKernelConfigRepository = userKernelConfigRepository;
         this._logger = logger;
     }
@@ -128,6 +132,14 @@ public class ChatCopilotAgent
         var agentKernel = this._kernel.Clone();
         agentKernel.ImportPluginFromObject(this._memoryPlugin, "Memory");
 
+        // Phase 20: Import KbStats plugin for metadata queries (count, title lookup, recency).
+        // Guard against duplicate import on cached/re-cloned kernels (Pitfall 1 — T-20-13).
+        // Import ONLY on the cloned agentKernel, not the shared this._kernel.
+        if (!agentKernel.Plugins.Contains("KbStats"))
+        {
+            agentKernel.ImportPluginFromObject(this._kbStatsPlugin, "KbStats");
+        }
+
         // Build agent instructions that include context for tool usage
         var instructions = this.BuildAgentInstructions(systemDescription, chatId, userId, contextId);
 
@@ -173,6 +185,30 @@ public class ChatCopilotAgent
             3. If no relevant memories are found, answer based on your general knowledge.
 
             4. Use the Memory.GetCurrentDateTime tool if you need the current date and time.
+
+            5. For knowledge-base catalog questions, use the KbStats tools — these answer from metadata
+               directly (no vector search needed) and are more accurate for catalog queries:
+
+               KbStats.GetVideoCount — call this for questions like "how many videos do you have?",
+               "how many transcripts?", "what is your content count?".
+               Parameters:
+               - userId: {userId}
+               - contextId: {contextId}
+
+               KbStats.FindVideoByTitle — call this for questions like "do you have a video called X?",
+               "is there a video about X?", "find me a video on X".
+               Parameters:
+               - userId: {userId}
+               - contextId: {contextId}
+               - titleQuery: the title keyword or phrase the user mentioned
+
+               KbStats.GetRecentVideos — call this for questions like "what is the most recent video?",
+               "what was added this month?", "what is the newest video?".
+               Parameters:
+               - userId: {userId}
+               - contextId: {contextId}
+               - recencyType: "published" (by publication date) or "added" (by library add date)
+               - limit: number of results (default 3)
 
             Current date: {DateTime.Now:yyyy-MM-dd}
             Knowledge cutoff: {this._promptOptions.KnowledgeCutoffDate}
