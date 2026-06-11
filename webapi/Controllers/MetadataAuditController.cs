@@ -90,10 +90,14 @@ public class MetadataAuditController : ControllerBase
             {
                 var payloads = await this._qdrantCollectionManager.ScrollPointsAsync(collectionName, validatedSampleSize);
 
-                // Capture raw payload keys from the first non-empty point encountered (resolves A1)
+                // Capture the discoverable field names from the first non-empty point (resolves A1).
+                // Use the flattened view so the report lists the ACTUAL candidate fields
+                // (nested payload properties + parsed tag keys), not just the opaque
+                // top-level {id, payload, tags} wrapper keys.
                 if (rawPayloadKeys.Count == 0 && payloads.Count > 0)
                 {
-                    rawPayloadKeys = payloads[0].Keys.OrderBy(k => k).ToList();
+                    rawPayloadKeys = MetadataAuditAggregator.FlattenPayload(payloads[0])
+                        .Keys.OrderBy(k => k).ToList();
                 }
 
                 var coverage = MetadataAuditAggregator.BuildCoverage(payloads);

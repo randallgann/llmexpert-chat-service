@@ -42,9 +42,10 @@ public static class MetadataAuditAggregator
             ("upload_date",         new[] { "upload_date" }),
             // start_time is the closest analog stored by both import paths
             ("timestamp_position",  new[] { "start_time" }),
-            // chunk text: KernelMemory Qdrant stores text under "__text";
-            // include additional candidates for discovery (resolved when raw_payload_keys is inspected)
-            ("chunk_text",          new[] { "__text", "text" }),
+            // chunk text: KernelMemory nests the chunk under the "payload" key as a JSON
+            // string whose "text" property holds the content (resolved via Vultr UAT —
+            // A1). FlattenPayload surfaces that nested "text" so this key now resolves.
+            ("chunk_text",          new[] { "text", "__text" }),
         };
 
     /// <summary>
@@ -80,12 +81,24 @@ public static class MetadataAuditAggregator
     public static CoverageResult BuildCoverage(IReadOnlyList<Dictionary<string, JsonElement>> payloads)
     {
         var total = payloads.Count;
+
+        // Normalize each raw point payload into a flat candidate-field view before matching.
+        // KernelMemory stores a nested shape — top-level {id, payload, tags} where the chunk
+        // text lives in the "payload" JSON string and metadata lives in "tags" — so a flat
+        // top-level lookup would miss everything. FlattenPayload is a no-op for already-flat
+        // dictionaries, so synthetic/unit-test payloads keep working unchanged.
+        var flattened = new List<Dictionary<string, JsonElement>>(total);
+        foreach (var payload in payloads)
+        {
+            flattened.Add(FlattenPayload(payload));
+        }
+
         var entries = new List<FieldCoverageEntry>(AuditFields.Count);
 
         foreach (var (fieldName, sourceKeys) in AuditFields)
         {
             var presentCount = 0;
-            foreach (var payload in payloads)
+            foreach (var payload in flattened)
             {
                 if (IsFieldPresent(payload, sourceKeys))
                 {
@@ -127,6 +140,97 @@ public static class MetadataAuditAggregator
             }
         }
         return false;
+    }
+
+    /// <summary>
+    /// Flattens a raw KernelMemory Qdrant point payload into a single-level dictionary of
+    /// candidate fields so the flat coverage check can find values that actually live nested.
+    ///
+    /// KernelMemory points have top-level keys <c>id</c>, <c>payload</c>, and <c>tags</c>:
+    /// <list type="bullet">
+    /// <item><c>payload</c> is a JSON <em>string</em> like
+    /// <c>{"text":"…","file":"…","last_update":"…"}</c> — its properties (notably
+    /// <c>text</c>) are merged in.</item>
+    /// <item><c>tags</c> is an array of <c>"key:value"</c> strings (e.g.
+    /// <c>"chatid:…"</c>, and any future <c>"channel_name:…"</c>) — each is split into a
+    /// key→value entry.</item>
+    /// </list>
+    /// Top-level keys win on collision; the nested payload wins over tags. Already-flat
+    /// dictionaries (no <c>payload</c>/<c>tags</c>) pass through unchanged, so unit-test
+    /// payloads and any future top-level fields keep working.
+    /// </summary>
+    /// <param name="raw">The raw point payload returned by the Qdrant scroll.</param>
+    /// <returns>A flattened dictionary of candidate field names to values.</returns>
+    public static Dictionary<string, JsonElement> FlattenPayload(Dictionary<string, JsonElement> raw)
+    {
+        var flat = new Dictionary<string, JsonElement>(raw.Count, StringComparer.Ordinal);
+
+        // 1. Top-level keys first — these take precedence on any collision.
+        foreach (var kvp in raw)
+        {
+            flat[kvp.Key] = kvp.Value;
+        }
+
+        // 2. Nested content payload: raw["payload"] is a JSON string holding the chunk
+        //    text and ingest-time fields. Merge its properties without clobbering top-level.
+        if (raw.TryGetValue("payload", out var nested) && nested.ValueKind == JsonValueKind.String)
+        {
+            var nestedJson = nested.GetString();
+            if (!string.IsNullOrWhiteSpace(nestedJson))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(nestedJson);
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                    {
+                        foreach (var prop in doc.RootElement.EnumerateObject())
+                        {
+                            if (!flat.ContainsKey(prop.Name))
+                            {
+                                flat[prop.Name] = prop.Value.Clone();
+                            }
+                        }
+                    }
+                }
+                catch (JsonException)
+                {
+                    // Nested payload was not JSON — leave the raw string key in place.
+                }
+            }
+        }
+
+        // 3. KernelMemory tags: array of "key:value" strings. Expose each so tag-stored
+        //    metadata (present and future) is detectable. First occurrence of a key wins.
+        if (raw.TryGetValue("tags", out var tags) && tags.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var tag in tags.EnumerateArray())
+            {
+                if (tag.ValueKind != JsonValueKind.String)
+                {
+                    continue;
+                }
+
+                var entry = tag.GetString();
+                if (string.IsNullOrEmpty(entry))
+                {
+                    continue;
+                }
+
+                var sep = entry.IndexOf(':');
+                if (sep <= 0)
+                {
+                    continue;
+                }
+
+                var key = entry.Substring(0, sep);
+                if (!flat.ContainsKey(key))
+                {
+                    flat[key] = JsonSerializer.SerializeToElement(entry.Substring(sep + 1));
+                }
+            }
+        }
+
+        return flat;
     }
 
     /// <summary>

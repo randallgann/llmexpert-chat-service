@@ -144,6 +144,96 @@ public class MetadataAuditTests
         Assert.InRange(clamped, 1, 200);
     }
 
+    /// <summary>
+    /// A realistic KernelMemory point — top-level {id, payload, tags} where the chunk text is
+    /// nested inside the "payload" JSON string and only KernelMemory-internal tags are present —
+    /// reports chunk_text PRESENT (via the nested "text") and the enrichment fields ABSENT.
+    /// Regression guard for the Vultr UAT finding that flat top-level matching read 0% for
+    /// everything, including chunk_text that actually exists nested.
+    /// </summary>
+    [Fact]
+    public void Coverage_KernelMemoryNestedShape_DetectsNestedChunkText()
+    {
+        var nestedPayload = JsonSerializer.Serialize(new
+        {
+            url = "",
+            schema = "20231218A",
+            file = "memory.txt",
+            text = "AI Capability: the bot cannot access the internet.",
+            last_update = "2026-06-01T15:17:17",
+        });
+
+        var point = MakePayload(new Dictionary<string, string?>
+        {
+            ["id"] = "d=doc//p=part",
+            ["payload"] = nestedPayload,
+        });
+        // Add the tags array (string[] — MakePayload only handles string values)
+        point["tags"] = JsonSerializer.SerializeToElement(new[]
+        {
+            "__document_id:abc", "__file_type:text/plain", "chatid:xyz", "memory:LongTermMemory",
+        });
+
+        var result = MetadataAuditAggregator.BuildCoverage(new[] { point });
+
+        var chunkText = result.FieldCoverage.First(f => f.FieldName == "chunk_text");
+        Assert.Equal(1, chunkText.PresentCount);
+        Assert.Equal(100.0, chunkText.Percentage, 1);
+
+        foreach (var absent in new[] { "video_title", "channel_name", "upload_date", "timestamp_position" })
+        {
+            var coverage = result.FieldCoverage.First(f => f.FieldName == absent);
+            Assert.Equal(0, coverage.PresentCount);
+        }
+    }
+
+    /// <summary>
+    /// When Phase 20 stores metadata as KernelMemory tags ("channel_name:…"), FlattenPayload
+    /// surfaces it and the coverage check counts the field as PRESENT.
+    /// </summary>
+    [Fact]
+    public void Coverage_TagStoredMetadata_IsDetected()
+    {
+        var point = new Dictionary<string, JsonElement>
+        {
+            ["id"] = JsonSerializer.SerializeToElement("d=doc//p=part"),
+            ["tags"] = JsonSerializer.SerializeToElement(new[]
+            {
+                "channel_name:Acme Channel", "memory:LongTermMemory",
+            }),
+        };
+
+        var result = MetadataAuditAggregator.BuildCoverage(new[] { point });
+
+        var channelName = result.FieldCoverage.First(f => f.FieldName == "channel_name");
+        Assert.Equal(1, channelName.PresentCount);
+        Assert.Equal(100.0, channelName.Percentage, 1);
+    }
+
+    /// <summary>
+    /// FlattenPayload exposes nested-payload properties and parsed tag keys, while preserving
+    /// the top-level keys — this is what feeds the endpoint's rawPayloadKeys discovery output.
+    /// </summary>
+    [Fact]
+    public void FlattenPayload_SurfacesNestedAndTagKeys()
+    {
+        var point = new Dictionary<string, JsonElement>
+        {
+            ["id"] = JsonSerializer.SerializeToElement("d=doc//p=part"),
+            ["payload"] = JsonSerializer.SerializeToElement(
+                JsonSerializer.Serialize(new { text = "hello", file = "memory.txt" })),
+            ["tags"] = JsonSerializer.SerializeToElement(new[] { "chatid:xyz", "memory:LongTermMemory" }),
+        };
+
+        var flat = MetadataAuditAggregator.FlattenPayload(point);
+
+        Assert.Contains("id", flat.Keys);     // top-level preserved
+        Assert.Contains("text", flat.Keys);    // nested payload property surfaced
+        Assert.Contains("file", flat.Keys);    // nested payload property surfaced
+        Assert.Contains("chatid", flat.Keys);  // tag key surfaced
+        Assert.Contains("memory", flat.Keys);  // tag key surfaced
+    }
+
     // ─── Integration test (requires running Qdrant via live Vultr or local port-forward) ─────
 
     /// <summary>
