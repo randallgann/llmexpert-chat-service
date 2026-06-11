@@ -117,6 +117,7 @@ public class SignalRStreamingTests
             promptsOptions,
             docImportOptions,
             NullLogger.Instance,
+            NullLoggerFactory.Instance,
             mockQdrantConcrete,
             mockUserKernelConfigRepo);
     }

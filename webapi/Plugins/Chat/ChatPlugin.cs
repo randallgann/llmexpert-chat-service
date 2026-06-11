@@ -96,6 +96,7 @@ public class ChatPlugin
         IOptions<PromptsOptions> promptOptions,
         IOptions<DocumentMemoryOptions> documentImportOptions,
         ILogger logger,
+        ILoggerFactory loggerFactory,
         QdrantCollectionManager qdrantCollectionManager,
         IUserKernelConfigRepository userKernelConfigRepository,
         AzureContentSafety? contentSafety = null)
@@ -111,7 +112,10 @@ public class ChatPlugin
         this._qdrantCollectionManager = qdrantCollectionManager;
         this._userKernelConfigRepository = userKernelConfigRepository;
 
-        this._kernelMemoryRetriever = new KernelMemoryRetriever(promptOptions, chatSessionRepository, memoryClient, qdrantCollectionManager, logger);
+        // Give the retriever a logger categorized as KernelMemoryRetriever (not ChatPlugin) so
+        // the LOG_QDRANT=debug filter — which raises the KernelMemoryRetriever category to Debug —
+        // actually reaches its QDRANT_QUERY/QDRANT_RESULTS debug lines (Vultr UAT: DIAG-02/03).
+        this._kernelMemoryRetriever = new KernelMemoryRetriever(promptOptions, chatSessionRepository, memoryClient, qdrantCollectionManager, loggerFactory.CreateLogger<KernelMemoryRetriever>());
 
         this._contentSafety = contentSafety;
     }
