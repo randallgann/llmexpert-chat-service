@@ -31,6 +31,12 @@ public sealed class Program
 
         // Load in configuration settings from appsettings.json, user-secrets, key vaults, etc...
         builder.Host.AddConfiguration();
+
+        // DIAG-01: Apply LOG_QDRANT=debug toggle AFTER AddConfiguration so this filter
+        // overrides the appsettings.json Information default for KernelMemoryRetriever.
+        // Requires only a pod restart (no rebuild) to enable/disable.
+        CopilotChat.WebApi.Plugins.Chat.QdrantDiagnostics.ApplyLogQdrantFilter(builder);
+
         builder.WebHost.UseUrls(); // Disables endpoint override warning message when using IConfiguration for Kestrel endpoint.
 
         // Add in configuration options and required services.
