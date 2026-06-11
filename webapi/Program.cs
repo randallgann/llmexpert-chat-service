@@ -48,7 +48,8 @@ public sealed class Program
             .AddChatCopilotAuthentication(builder.Configuration)
             .AddChatCopilotAuthorization()
             .AddUserKernelServices()
-            .AddUserApiKeyServices();
+            .AddUserApiKeyServices()
+            .AddKbStatsServices();
 
         // Configure and add semantic services
         builder

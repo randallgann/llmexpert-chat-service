@@ -7,7 +7,9 @@ using CopilotChat.WebApi.Auth;
 using CopilotChat.WebApi.Models.Kernel;
 using CopilotChat.WebApi.Models.Storage;
 using CopilotChat.WebApi.Options;
+using CopilotChat.WebApi.Plugins.KbStats;
 using CopilotChat.WebApi.Services;
+using CopilotChat.WebApi.Services.KbStatsBackend;
 using CopilotChat.WebApi.Storage;
 using CopilotChat.WebApi.Utilities;
 using Microsoft.AspNetCore.Authentication;
@@ -335,6 +337,9 @@ public static class CopilotChatServiceExtensions
         services.AddScoped<ChatExtractionPlugin>();
         services.AddScoped<IChatCopilotAgentFactory, ChatCopilotAgentFactory>();
 
+        // Phase 20 — KB stats plugin (scoped like AgentMemoryPlugin)
+        services.AddScoped<KbStatsPlugin>();
+
         // Register the kernel cleanup service
         services.AddHostedService<KernelCleanupService>();
 
@@ -376,6 +381,19 @@ public static class CopilotChatServiceExtensions
     {
         // Register the user API key retrieval service
         services.AddSingleton<IUserApiKeyRetrievalService, UserApiKeyRetrievalService>();
+
+        return services;
+    }
+
+    /// <summary>
+    /// Add services for knowledge-base metadata queries (count, title lookup, recency).
+    /// Phase 20 (D-01): PostgresKbStatsBackend is the active binding; QdrantKbStatsBackend is reserved.
+    /// </summary>
+    public static IServiceCollection AddKbStatsServices(this IServiceCollection services)
+    {
+        // Active backend: Postgres via rag-widget /api/internal/kb-stats (D-01, D-02)
+        services.AddSingleton<IKbStatsBackend, PostgresKbStatsBackend>();
+        // QdrantKbStatsBackend is reserved — not registered as active IKbStatsBackend binding
 
         return services;
     }
