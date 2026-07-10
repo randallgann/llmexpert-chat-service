@@ -14,7 +14,6 @@ using CopilotChat.WebApi.Services;
 using CopilotChat.WebApi.Storage;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.KernelMemory;
 using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.Process;
@@ -34,6 +33,7 @@ public class TranscriptImportController : ControllerBase
     private readonly Services.QdrantCollectionManager _qdrantCollectionManager;
     private readonly ChatSessionRepository _chatSessionRepository;
     private readonly IKernelManager _kernelManager;
+    private readonly IKernelMemory _memoryClient;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TranscriptImportController"/> class.
@@ -43,18 +43,21 @@ public class TranscriptImportController : ControllerBase
     /// <param name="qdrantCollectionManager">The Qdrant collection manager.</param>
     /// <param name="chatSessionRepository">The chat session repository.</param>
     /// <param name="kernelManager">The kernel manager for per-user kernel access.</param>
+    /// <param name="memoryClient">The shared kernel-memory engine (app-root singleton).</param>
     public TranscriptImportController(
         ILogger<TranscriptImportController> logger,
         IAuthInfo authInfo,
         Services.QdrantCollectionManager qdrantCollectionManager,
         ChatSessionRepository chatSessionRepository,
-        IKernelManager kernelManager)
+        IKernelManager kernelManager,
+        IKernelMemory memoryClient)
     {
         this._logger = logger;
         this._authInfo = authInfo;
         this._qdrantCollectionManager = qdrantCollectionManager;
         this._chatSessionRepository = chatSessionRepository;
         this._kernelManager = kernelManager;
+        this._memoryClient = memoryClient;
     }
 
     /// <summary>
@@ -249,11 +252,11 @@ public class TranscriptImportController : ControllerBase
             // Generate unique import ID
             string importId = Guid.NewGuid().ToString();
 
-            // Resolve per-user kernel ONCE outside the loop (T-05-07-03).
-            Kernel kernel = await this._kernelManager.GetUserKernelAsync(request.UserId, request.ChannelId);
-
-            // Resolve IKernelMemory from per-user kernel services (replaces [FromServices] memoryClient).
-            var kernelMemory = kernel.Services.GetRequiredService<IKernelMemory>();
+            // Use the app-root singleton IKernelMemory (registered by AddKernelMemoryServices). Per-tenant
+            // isolation is enforced downstream by the Qdrant collection name (Index below), not by a per-user
+            // memory engine — every other memory consumer injects this same singleton via [FromServices].
+            // (The prior kernel.Services.GetRequiredService<IKernelMemory>() threw: the per-user kernel, built
+            // from a fresh Kernel.CreateBuilder(), never registers IKernelMemory.)
 
             // Import each content segment
             int successfulImports = 0;
@@ -326,8 +329,8 @@ public class TranscriptImportController : ControllerBase
                     // timestamp_position: per-segment alias of start_time for Phase 21 source citation clarity
                     uploadRequest.Tags.Add("timestamp_position", segment.StartTime.ToString("F1"));
 
-                    // Import document via per-user kernel's IKernelMemory (resolves same singleton from DI).
-                    await kernelMemory.ImportDocumentAsync(uploadRequest);
+                    // Import via the shared IKernelMemory singleton; the Index above scopes it to this tenant's collection.
+                    await this._memoryClient.ImportDocumentAsync(uploadRequest);
 
                     successfulImports++;
 
