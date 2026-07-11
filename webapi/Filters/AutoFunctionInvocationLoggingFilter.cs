@@ -30,7 +30,5 @@ public sealed class AutoFunctionInvocationLoggingFilter : IAutoFunctionInvocatio
             context.FunctionCallIndex);
 
         await next(context);
-
-        // context.Terminate = true; // Uncomment to add a safety circuit-breaker
     }
 }
