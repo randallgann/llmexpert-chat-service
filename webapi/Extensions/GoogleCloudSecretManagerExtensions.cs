@@ -13,14 +13,18 @@ namespace CopilotChat.WebApi.Extensions;
 public static class GoogleCloudSecretManagerExtensions
 {
     /// <summary>
-    /// Configuration for secrets to fetch from GCP Secret Manager
+    /// Configuration for secrets to fetch from GCP Secret Manager.
+    /// KnownPrefixes are advisory: a mismatch logs a warning but the key is still used,
+    /// because providers evolve their key formats faster than this list (issue #20 —
+    /// Google moved from "AIza" to "AQ." and the old hard rejection silently discarded
+    /// a working key). Placeholder detection in FetchSecret still rejects outright.
     /// </summary>
-    private static readonly (string SecretName, string ConfigPath, string? KeyPrefix)[] SecretConfigs =
+    private static readonly (string SecretName, string ConfigPath, string[] KnownPrefixes)[] SecretConfigs =
     {
-        ("OPENAI_API_KEY", "KernelMemory:Services:OpenAI:APIKey", "sk-"),
-        ("GOOGLE_AI_API_KEY", "GoogleAI:ApiKey", "AIza"),
-        ("ANTHROPIC_API_KEY", "Anthropic:ApiKey", "sk-ant-"),
-        ("XAI_API_KEY", "XAI:ApiKey", "xai-"),
+        ("OPENAI_API_KEY", "KernelMemory:Services:OpenAI:APIKey", new[] { "sk-", "org-" }),
+        ("GOOGLE_AI_API_KEY", "GoogleAI:ApiKey", new[] { "AIza", "AQ." }),
+        ("ANTHROPIC_API_KEY", "Anthropic:ApiKey", new[] { "sk-ant-" }),
+        ("XAI_API_KEY", "XAI:ApiKey", new[] { "xai-" }),
     };
 
     /// <summary>
@@ -59,9 +63,9 @@ public static class GoogleCloudSecretManagerExtensions
             bool anyKeyRetrieved = false;
 
             // Fetch all configured secrets
-            foreach (var (secretName, configPath, keyPrefix) in SecretConfigs)
+            foreach (var (secretName, configPath, knownPrefixes) in SecretConfigs)
             {
-                var secretValue = FetchSecret(client, projectId, secretName, keyPrefix, logger);
+                var secretValue = FetchSecret(client, projectId, secretName, knownPrefixes, logger);
                 if (!string.IsNullOrEmpty(secretValue))
                 {
                     secrets[configPath] = secretValue;
@@ -133,7 +137,7 @@ public static class GoogleCloudSecretManagerExtensions
         SecretManagerServiceClient client,
         string projectId,
         string secretName,
-        string? expectedPrefix,
+        string[] knownPrefixes,
         ILogger? logger)
     {
         var secretPath = $"projects/{projectId}/secrets/{secretName}/versions/latest";
@@ -155,17 +159,13 @@ public static class GoogleCloudSecretManagerExtensions
                 return null;
             }
 
-            // Validate key format if a prefix is specified
-            if (!string.IsNullOrEmpty(expectedPrefix) && !secretValue.StartsWith(expectedPrefix))
+            // Advisory format check only — an unrecognized prefix is logged but the key is
+            // still used, because provider key formats change over time (issue #20).
+            if (knownPrefixes.Length > 0 && !knownPrefixes.Any(prefix => secretValue.StartsWith(prefix, StringComparison.Ordinal)))
             {
-                // Special case for OpenAI which can also start with "org-"
-                if (secretName == "OPENAI_API_KEY" && secretValue.StartsWith("org-"))
-                {
-                    return secretValue;
-                }
-
-                logger?.LogWarning("Retrieved {SecretName} doesn't match expected format (should start with '{ExpectedPrefix}'): {KeyExcerpt}", secretName, expectedPrefix, keyForLogging);
-                return null;
+                logger?.LogWarning(
+                    "Retrieved {SecretName} doesn't match any known prefix ({KnownPrefixes}) — using it anyway; update SecretConfigs if the provider changed its key format: {KeyExcerpt}",
+                    secretName, string.Join(", ", knownPrefixes), keyForLogging);
             }
 
             return secretValue;
