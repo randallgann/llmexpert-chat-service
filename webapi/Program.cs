@@ -27,6 +27,12 @@ public sealed class Program
     // ReSharper disable once InconsistentNaming
     public static async Task Main(string[] args)
     {
+        // Enable SK OpenTelemetry diagnostics (non-sensitive spans — no prompt/completion content)
+        // Must be set before any kernel is created (RESEARCH.md Pitfall 3), so it lives at the very
+        // top of Main ahead of all service registration — an IStartupFilter or eager kernel
+        // resolution during registration would otherwise silently miss it.
+        AppContext.SetSwitch("Microsoft.SemanticKernel.Experimental.GenAI.EnableOTelDiagnostics", true);
+
         WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
         // Load in configuration settings from appsettings.json, user-secrets, key vaults, etc...
@@ -65,10 +71,6 @@ public sealed class Program
             options.ClientTimeoutInterval = TimeSpan.FromSeconds(30); // 2x keep-alive interval
             options.MaximumReceiveMessageSize = 1024 * 1024; // 1MB
         });
-
-        // Enable SK OpenTelemetry diagnostics (non-sensitive spans — no prompt/completion content)
-        // Must be set before any kernel is created (RESEARCH.md Pitfall 3)
-        AppContext.SetSwitch("Microsoft.SemanticKernel.Experimental.GenAI.EnableOTelDiagnostics", true);
 
         // Wire OpenTelemetry tracing and metrics for SK function-invocation spans and token metrics (TEL-01/02/03)
         builder.Services.AddOpenTelemetry()
