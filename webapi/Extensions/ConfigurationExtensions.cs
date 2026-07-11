@@ -2,6 +2,7 @@
 
 using System.Reflection;
 using Azure.Identity;
+using Microsoft.Extensions.Logging;
 
 namespace CopilotChat.WebApi.Extensions;
 
@@ -35,25 +36,28 @@ internal static class ConfigExtensions
 
             bool gcpKeyRetrieved = false;
 
+            // The DI logger pipeline doesn't exist yet during ConfigureAppConfiguration, so use a
+            // short-lived bootstrap console logger (disposal flushes queued messages to stdout).
+            using ILoggerFactory bootstrapLoggerFactory = LoggerFactory.Create(logging => logging.AddConsole());
+            ILogger logger = bootstrapLoggerFactory.CreateLogger("CopilotChat.WebApi.Configuration");
+
             // Add Google Cloud Secret Manager integration
             string? gcpProjectId = builderContext.Configuration["GCP:ProjectId"];
             if (!string.IsNullOrWhiteSpace(gcpProjectId))
             {
-                // Since we don't have access to the logger service yet,
-                // we'll log at the console level for now
-                Console.WriteLine($"Configuring Google Cloud Secret Manager with project ID: {gcpProjectId}");
-                gcpKeyRetrieved = configBuilder.AddGoogleCloudSecretManager(gcpProjectId);
+                logger.LogInformation("Configuring Google Cloud Secret Manager with project ID: {ProjectId}", gcpProjectId);
+                gcpKeyRetrieved = configBuilder.AddGoogleCloudSecretManager(gcpProjectId, logger);
             }
 
             // Add fallback OpenAI key ONLY if Secret Manager failed or is not configured
             if (!gcpKeyRetrieved)
             {
-                Console.WriteLine("GCP Secret Manager key retrieval unsuccessful, trying fallback methods...");
-                configBuilder.AddFallbackOpenAIKey();
+                logger.LogWarning("GCP Secret Manager key retrieval unsuccessful, trying fallback methods...");
+                configBuilder.AddFallbackApiKeys(logger);
             }
             else
             {
-                Console.WriteLine("Successfully retrieved key from GCP Secret Manager, skipping fallbacks");
+                logger.LogInformation("Successfully retrieved key from GCP Secret Manager, skipping fallbacks");
             }
 
             // For settings from Key Vault, see https://learn.microsoft.com/en-us/aspnet/core/security/key-vault-configuration?view=aspnetcore-8.0

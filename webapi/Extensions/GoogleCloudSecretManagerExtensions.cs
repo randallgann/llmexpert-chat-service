@@ -67,7 +67,6 @@ public static class GoogleCloudSecretManagerExtensions
                     secrets[configPath] = secretValue;
                     anyKeyRetrieved = true;
                     logger?.LogInformation("Successfully retrieved {SecretName} from GCP Secret Manager", secretName);
-                    Console.WriteLine($"Successfully retrieved {secretName} from GCP Secret Manager");
                 }
             }
 
@@ -82,9 +81,7 @@ public static class GoogleCloudSecretManagerExtensions
         {
             // Log the error but don't throw - allow the app to start
             // and potentially use other configuration sources
-            var message = $"Error accessing Google Cloud Secret Manager: {ex.Message}";
-            logger?.LogError(ex, message);
-            Console.WriteLine(message);
+            logger?.LogError(ex, "Error accessing Google Cloud Secret Manager");
             return false;
         }
     }
@@ -103,7 +100,6 @@ public static class GoogleCloudSecretManagerExtensions
                 if (!File.Exists(keyFilePath))
                 {
                     logger?.LogWarning("Service account key file not found at: {KeyFilePath}", keyFilePath);
-                    Console.WriteLine($"Service account key file not found at: {keyFilePath}");
                     return null;
                 }
 
@@ -119,7 +115,6 @@ public static class GoogleCloudSecretManagerExtensions
             catch (Exception ex)
             {
                 logger?.LogError(ex, "Error loading service account key file from {KeyFilePath}", keyFilePath);
-                Console.WriteLine($"Error loading service account key file: {ex.Message}");
                 return null;
             }
         }
@@ -142,7 +137,7 @@ public static class GoogleCloudSecretManagerExtensions
         ILogger? logger)
     {
         var secretPath = $"projects/{projectId}/secrets/{secretName}/versions/latest";
-        Console.WriteLine($"Attempting to access secret: {secretPath}");
+        logger?.LogInformation("Attempting to access secret: {SecretPath}", secretPath);
 
         try
         {
@@ -151,12 +146,12 @@ public static class GoogleCloudSecretManagerExtensions
 
             // Debug output - safely show part of the key
             string keyForLogging = FormatKeyForLogging(secretValue);
-            Console.WriteLine($"Retrieved {secretName} from GCP Secret Manager: {keyForLogging}");
+            logger?.LogInformation("Retrieved {SecretName} from GCP Secret Manager: {KeyExcerpt}", secretName, keyForLogging);
 
             // Check for placeholder or invalid key patterns
             if (secretValue.Contains("your-") || secretValue.Contains("placeholder") || secretValue.Contains("dummy"))
             {
-                Console.WriteLine($"WARNING: The retrieved {secretName} appears to be a placeholder: {keyForLogging}");
+                logger?.LogWarning("The retrieved {SecretName} appears to be a placeholder: {KeyExcerpt}", secretName, keyForLogging);
                 return null;
             }
 
@@ -169,7 +164,7 @@ public static class GoogleCloudSecretManagerExtensions
                     return secretValue;
                 }
 
-                Console.WriteLine($"WARNING: Retrieved {secretName} doesn't match expected format (should start with '{expectedPrefix}'): {keyForLogging}");
+                logger?.LogWarning("Retrieved {SecretName} doesn't match expected format (should start with '{ExpectedPrefix}'): {KeyExcerpt}", secretName, expectedPrefix, keyForLogging);
                 return null;
             }
 
@@ -177,7 +172,7 @@ public static class GoogleCloudSecretManagerExtensions
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Could not retrieve {secretName}: {ex.Message}");
+            logger?.LogWarning("Could not retrieve {SecretName}: {Reason}", secretName, ex.Message);
             return null;
         }
     }
@@ -206,7 +201,7 @@ public static class GoogleCloudSecretManagerExtensions
     {
         try
         {
-            Console.WriteLine("Checking for fallback API key sources (environment variables)...");
+            logger?.LogInformation("Checking for fallback API key sources (environment variables)...");
 
             var secrets = new Dictionary<string, string?>();
             var config = configBuilder.Build();
@@ -227,13 +222,12 @@ public static class GoogleCloudSecretManagerExtensions
                 if (!string.IsNullOrEmpty(envKey))
                 {
                     string keyForLogging = FormatKeyForLogging(envKey);
-                    logger?.LogWarning("Using {ProviderName} API key from environment variable {EnvVar}", providerName, envVar);
-                    Console.WriteLine($"Using {providerName} API key from environment variable {envVar}: {keyForLogging}");
+                    logger?.LogWarning("Using {ProviderName} API key from environment variable {EnvVar}: {KeyExcerpt}", providerName, envVar, keyForLogging);
                     secrets[configPath] = envKey;
                 }
                 else
                 {
-                    Console.WriteLine($"Environment variable {envVar} not set");
+                    logger?.LogInformation("Environment variable {EnvVar} not set", envVar);
                 }
             }
 
@@ -242,7 +236,6 @@ public static class GoogleCloudSecretManagerExtensions
             if (!string.IsNullOrEmpty(directKey) && !secrets.ContainsKey("KernelMemory:Services:OpenAI:APIKey"))
             {
                 logger?.LogWarning("Using direct OpenAI key from configuration (for development only)");
-                Console.WriteLine("Using direct OpenAI key from configuration");
                 secrets["KernelMemory:Services:OpenAI:APIKey"] = directKey;
             }
 
@@ -256,7 +249,6 @@ public static class GoogleCloudSecretManagerExtensions
         catch (Exception ex)
         {
             logger?.LogError(ex, "Error applying fallback API keys");
-            Console.WriteLine($"Error applying fallback API keys: {ex.Message}");
             return configBuilder;
         }
     }
