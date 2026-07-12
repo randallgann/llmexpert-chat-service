@@ -94,6 +94,9 @@ public sealed class Program
             .WithMetrics(metrics =>
             {
                 metrics.AddMeter("Microsoft.SemanticKernel*");
+                // OBS-03 — subscribe the custom agent-turn meter (webapi/Agents/AgentTelemetry.cs).
+                // Console exporter below already covers all registered meters; no separate gate needed.
+                metrics.AddMeter("CopilotChat.Agents");
                 if (builder.Environment.IsDevelopment())
                 {
                     metrics.AddConsoleExporter();

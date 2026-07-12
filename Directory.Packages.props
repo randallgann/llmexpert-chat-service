@@ -93,6 +93,10 @@
     <PackageVersion Include="OpenTelemetry.Exporter.Console" Version="1.9.0" />
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.9.0" />
   </ItemGroup>
+  <!-- Added Phase 6 (OBS-03) — MetricCollector<T> for AgentTelemetry unit tests; test-only, net8.0-targeted -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.Extensions.Diagnostics.Testing" Version="8.10.0" />
+  </ItemGroup>
   <!-- Code Analysis -->
   <ItemGroup>
     <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="3.11.0">
