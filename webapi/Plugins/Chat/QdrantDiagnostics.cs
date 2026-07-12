@@ -31,6 +31,13 @@ public static class QdrantDiagnostics
         "CopilotChat.WebApi.Plugins.Chat.KernelMemoryRetriever";
 
     /// <summary>
+    /// The fully-qualified logger category for <see cref="CopilotChat.WebApi.Agents.AgentMemoryPlugin"/>.
+    /// Must match the exact namespace + class name or the filter silently has no effect (Pitfall 1).
+    /// </summary>
+    public const string AgentMemoryPluginCategory =
+        "CopilotChat.WebApi.Agents.AgentMemoryPlugin";
+
+    /// <summary>
     /// Maximum chunk text length before truncation in result-set log events (DIAG-03).
     /// Chunk text exceeding this length is truncated and an ellipsis appended.
     /// </summary>
@@ -51,7 +58,8 @@ public static class QdrantDiagnostics
         if (string.Equals(logQdrant, "debug", StringComparison.OrdinalIgnoreCase))
         {
             builder.Logging.AddFilter(KernelMemoryRetrieverCategory, LogLevel.Debug);
-            Console.WriteLine($"[QdrantDiagnostics] LOG_QDRANT=debug — KernelMemoryRetriever debug logging enabled");
+            builder.Logging.AddFilter(AgentMemoryPluginCategory, LogLevel.Debug);
+            Console.WriteLine($"[QdrantDiagnostics] LOG_QDRANT=debug — KernelMemoryRetriever + AgentMemoryPlugin debug logging enabled");
         }
     }
 
