@@ -5,6 +5,7 @@ using System.Text.Json;
 using CopilotChat.WebApi.Extensions;
 using CopilotChat.WebApi.Models.Storage;
 using CopilotChat.WebApi.Options;
+using CopilotChat.WebApi.Plugins.Chat;
 using CopilotChat.WebApi.Services;
 using CopilotChat.WebApi.Storage;
 using Microsoft.Extensions.Options;
@@ -107,6 +108,14 @@ public class AgentMemoryPlugin
 
             await Task.WhenAll(tasks);
 
+            // DIAG-03: Emit one structured result-set log line after all parallel searches complete.
+            // Guarded by IsEnabled to avoid JSON allocation overhead when debug logging is off.
+            if (this._logger.IsEnabled(LogLevel.Debug))
+            {
+                var resultEvent = QdrantDiagnostics.BuildResultEvent(query, relevantMemories);
+                this._logger.LogDebug("QDRANT_RESULTS {Event}", JsonSerializer.Serialize(resultEvent));
+            }
+
             if (relevantMemories.Count == 0)
             {
                 this._logger.LogInformation("No relevant memories found for query: '{Query}'", query);
@@ -159,11 +168,18 @@ public class AgentMemoryPlugin
                 await this._qdrantCollectionManager.EnsureCollectionExistsAsync(userId, contextId, "memory");
             }
 
+            var relevanceThreshold = this.CalculateRelevanceThreshold(memoryName, chatSession.MemoryBalance);
+            var filters = new { chatId, memoryName };
+
+            // DIAG-02: Emit one structured query log line at Debug level (site A — memory collection).
+            this._logger.LogDebug("QDRANT_QUERY {Event}", JsonSerializer.Serialize(
+                QdrantDiagnostics.BuildQueryEvent(collectionName, query, relevanceThreshold, -1, filters)));
+
             // Use the extension method with proper parameters
             var searchResult = await this._memoryClient.SearchMemoryAsync(
                 collectionName,
                 query,
-                this.CalculateRelevanceThreshold(memoryName, chatSession.MemoryBalance),
+                relevanceThreshold,
                 chatId,
                 memoryName,
                 userId,
@@ -198,12 +214,18 @@ public class AgentMemoryPlugin
             // For transcript collection, we search without chatId/memoryName filters
             // Use SearchAsync directly since extension method requires chatId
             var filter = new MemoryFilter();
+            const float transcriptRelevanceThreshold = 0.3f; // lower threshold for transcript content
+
+            // DIAG-02: Emit one structured query log line at Debug level (site B — transcript/default collection).
+            this._logger.LogDebug("QDRANT_QUERY {Event}", JsonSerializer.Serialize(
+                QdrantDiagnostics.BuildQueryEvent(collectionName, query, transcriptRelevanceThreshold, -1, null)));
+
             var searchResult = await this._memoryClient.SearchAsync(
                 query,
                 collectionName,
                 filter,
                 null,
-                0.3f,  // minRelevance - lower threshold for transcript content
+                transcriptRelevanceThreshold,  // minRelevance - lower threshold for transcript content
                 -1,    // resultCount - no limit
                 default);
 
