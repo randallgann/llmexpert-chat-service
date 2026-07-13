@@ -1,5 +1,6 @@
 // Copyright (c) Microsoft. All rights reserved.
 
+using CopilotChat.WebApi.Agents;
 using CopilotChat.WebApi.Plugins.Chat;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
@@ -95,6 +96,60 @@ public class DiagnosticLoggingTests
         {
             Environment.SetEnvironmentVariable(QdrantDiagnostics.EnvVarName, null);
         }
+    }
+
+    /// <summary>
+    /// When LOG_QDRANT=debug the builder logging filter raises BOTH the
+    /// AgentMemoryPlugin and the KernelMemoryRetriever categories to Debug
+    /// enabled under the single toggle (D-02 parity).
+    /// </summary>
+    [Fact]
+    public void AgentMemoryPluginCategory_DebugValue_RaisesBothCategories()
+    {
+        // Arrange
+        Environment.SetEnvironmentVariable(QdrantDiagnostics.EnvVarName, "debug");
+        try
+        {
+            var builder = WebApplication.CreateBuilder();
+
+            // Act
+            QdrantDiagnostics.ApplyLogQdrantFilter(builder);
+
+            // Assert — build the app and verify both filters
+            using var app = builder.Build();
+            var agentLogger = app.Services.GetRequiredService<ILogger<AgentMemoryPlugin>>();
+            var legacyLogger = app.Services.GetRequiredService<ILogger<KernelMemoryRetriever>>();
+            Assert.True(agentLogger.IsEnabled(LogLevel.Debug),
+                "Expected AgentMemoryPlugin logger to be enabled at Debug when LOG_QDRANT=debug");
+            Assert.True(legacyLogger.IsEnabled(LogLevel.Debug),
+                "Expected KernelMemoryRetriever logger to ALSO be enabled at Debug when LOG_QDRANT=debug");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(QdrantDiagnostics.EnvVarName, null);
+        }
+    }
+
+    /// <summary>
+    /// When LOG_QDRANT is unset the AgentMemoryPlugin category must NOT be
+    /// enabled at Debug (stays at the appsettings default of Information).
+    /// </summary>
+    [Fact]
+    public void AgentMemoryPluginCategory_Unset_DoesNotRaiseCategory()
+    {
+        // Arrange
+        Environment.SetEnvironmentVariable(QdrantDiagnostics.EnvVarName, null);
+
+        var builder = WebApplication.CreateBuilder();
+
+        // Act
+        QdrantDiagnostics.ApplyLogQdrantFilter(builder);
+
+        // Assert — build the app and verify the filter is NOT applied
+        using var app = builder.Build();
+        var agentLogger = app.Services.GetRequiredService<ILogger<AgentMemoryPlugin>>();
+        Assert.False(agentLogger.IsEnabled(LogLevel.Debug),
+            "Expected AgentMemoryPlugin logger NOT to be enabled at Debug when LOG_QDRANT is unset");
     }
 
     // ─── Query-event shape tests (DIAG-02) ───────────────────────────────────
