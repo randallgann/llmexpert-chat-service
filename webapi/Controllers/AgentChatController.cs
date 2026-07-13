@@ -140,6 +140,7 @@ public class AgentChatController : ControllerBase
 
         // Create the agent
         var agentLogger = this.HttpContext.RequestServices.GetRequiredService<ILogger<ChatCopilotAgent>>();
+        var agentTelemetry = this.HttpContext.RequestServices.GetRequiredService<AgentTelemetry>();
         var agent = new ChatCopilotAgent(
             kernel,
             chatMessageRepository,
@@ -149,7 +150,8 @@ public class AgentChatController : ControllerBase
             memoryPlugin,
             kbStatsPlugin,
             userKernelConfigRepository,
-            agentLogger);
+            agentLogger,
+            agentTelemetry);
 
         try
         {

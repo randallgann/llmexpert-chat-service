@@ -42,6 +42,7 @@ public class ChatCopilotAgent
     private readonly KbStatsPlugin _kbStatsPlugin;
     private readonly IUserKernelConfigRepository _userKernelConfigRepository;
     private readonly ILogger<ChatCopilotAgent> _logger;
+    private readonly AgentTelemetry _agentTelemetry;
 
     public ChatCopilotAgent(
         Kernel kernel,
@@ -52,7 +53,8 @@ public class ChatCopilotAgent
         AgentMemoryPlugin memoryPlugin,
         KbStatsPlugin kbStatsPlugin,
         IUserKernelConfigRepository userKernelConfigRepository,
-        ILogger<ChatCopilotAgent> logger)
+        ILogger<ChatCopilotAgent> logger,
+        AgentTelemetry agentTelemetry)
     {
         this._kernel = kernel;
         this._chatMessageRepository = chatMessageRepository;
@@ -63,6 +65,7 @@ public class ChatCopilotAgent
         this._kbStatsPlugin = kbStatsPlugin;
         this._userKernelConfigRepository = userKernelConfigRepository;
         this._logger = logger;
+        this._agentTelemetry = agentTelemetry;
     }
 
     /// <summary>
@@ -305,66 +308,96 @@ public class ChatCopilotAgent
         string userId,
         CancellationToken cancellationToken)
     {
-        // Create the bot message to stream to
-        var botMessage = CopilotChatMessage.CreateBotResponseMessage(
-            chatId,
-            string.Empty,
-            "Agent Framework PoC",
-            this._memoryPlugin.LastCitationMap.Values,
-            null);
+        // OBS-03 (D-04/D-05): time the whole turn and capture token counts into outer-scope
+        // locals so they're available in `finally` even on cancellation/exception. The chat
+        // completion here is NOT a KernelFunction (ChatCompletionAgent.InvokeStreamingAsync
+        // calls IChatCompletionService directly) so SK-core metrics never cover this span —
+        // this custom meter is the only source of turn-level telemetry for the agent path.
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        int? promptTokens = null;
+        int? completionTokens = null;
+        string? provider = null;
+        string? modelId = null;
 
-        // Send initial message to client
-        await this._messageRelayHubContext.Clients.Group(chatId)
-            .SendAsync("ReceiveMessage", chatId, userId, botMessage, cancellationToken);
+        try
+        {
+            // Create the bot message to stream to
+            var botMessage = CopilotChatMessage.CreateBotResponseMessage(
+                chatId,
+                string.Empty,
+                "Agent Framework PoC",
+                this._memoryPlugin.LastCitationMap.Values,
+                null);
+
+            // Send initial message to client
+            await this._messageRelayHubContext.Clients.Group(chatId)
+                .SendAsync("ReceiveMessage", chatId, userId, botMessage, cancellationToken);
 
 #pragma warning disable SKEXP0110 // Type is for evaluation purposes only
-        // Stream the response using the thread overload — thread records user+assistant messages automatically
-        await foreach (StreamingChatMessageContent streamingContent in agent.InvokeStreamingAsync(new[] { userContent }, thread, cancellationToken: cancellationToken))
-        {
-            if (streamingContent.Content != null)
+            // Stream the response using the thread overload — thread records user+assistant messages automatically
+            await foreach (StreamingChatMessageContent streamingContent in agent.InvokeStreamingAsync(new[] { userContent }, thread, cancellationToken: cancellationToken))
             {
-                botMessage.Content += streamingContent.Content;
-                await this._messageRelayHubContext.Clients.Group(chatId)
-                    .SendAsync("ReceiveMessageUpdate", botMessage, cancellationToken);
-            }
-
-            // Capture TokenUsage from the final delta's Metadata (RESEARCH.md Pitfall #3).
-            // Provider-agnostic: use reflection to read InputTokenCount/OutputTokenCount
-            // (current OpenAI .NET SDK names) with fallback to PromptTokenCount/CompletionTokenCount.
-            if (streamingContent.Metadata is { } meta && meta.TryGetValue("Usage", out var usageObj) && usageObj is not null)
-            {
-                var usageType = usageObj.GetType();
-                var promptCount = TryGetTokenCountProperty(usageType, usageObj, "InputTokenCount")
-                                  ?? TryGetTokenCountProperty(usageType, usageObj, "PromptTokenCount")
-                                  ?? 0;
-                var completionCount = TryGetTokenCountProperty(usageType, usageObj, "OutputTokenCount")
-                                      ?? TryGetTokenCountProperty(usageType, usageObj, "CompletionTokenCount")
-                                      ?? 0;
-
-                if (promptCount > 0 || completionCount > 0)
+                if (streamingContent.Content != null)
                 {
-                    // Use the same key naming convention as ChatPlugin.GetTokenUsages / TokenUtils.SemanticFunctions
-                    // so the frontend receives a consistently shaped TokenUsage dictionary.
-                    botMessage.TokenUsage = new Dictionary<string, int>
+                    botMessage.Content += streamingContent.Content;
+                    await this._messageRelayHubContext.Clients.Group(chatId)
+                        .SendAsync("ReceiveMessageUpdate", botMessage, cancellationToken);
+                }
+
+                // Capture TokenUsage from the final delta's Metadata (RESEARCH.md Pitfall #3).
+                // Provider-agnostic: use reflection to read InputTokenCount/OutputTokenCount
+                // (current OpenAI .NET SDK names) with fallback to PromptTokenCount/CompletionTokenCount.
+                if (streamingContent.Metadata is { } meta && meta.TryGetValue("Usage", out var usageObj) && usageObj is not null)
+                {
+                    var usageType = usageObj.GetType();
+                    var promptCount = TryGetTokenCountProperty(usageType, usageObj, "InputTokenCount")
+                                      ?? TryGetTokenCountProperty(usageType, usageObj, "PromptTokenCount")
+                                      ?? 0;
+                    var completionCount = TryGetTokenCountProperty(usageType, usageObj, "OutputTokenCount")
+                                          ?? TryGetTokenCountProperty(usageType, usageObj, "CompletionTokenCount")
+                                          ?? 0;
+
+                    if (promptCount > 0 || completionCount > 0)
                     {
-                        ["responseCompletion"] = promptCount + completionCount,
-                    };
+                        // Use the same key naming convention as ChatPlugin.GetTokenUsages / TokenUtils.SemanticFunctions
+                        // so the frontend receives a consistently shaped TokenUsage dictionary.
+                        botMessage.TokenUsage = new Dictionary<string, int>
+                        {
+                            ["responseCompletion"] = promptCount + completionCount,
+                        };
+
+                        // OBS-03 (D-04/D-05): also capture into outer-scope locals for RecordTurn.
+                        promptTokens = promptCount;
+                        completionTokens = completionCount;
+                    }
+                }
+
+                // OBS-03 (A2): cheapest available model-id source — the streaming delta's own
+                // ModelId, when present, without any extra DB/service call in the hot path.
+                if (modelId is null && !string.IsNullOrEmpty(streamingContent.ModelId))
+                {
+                    modelId = streamingContent.ModelId;
                 }
             }
-        }
 #pragma warning restore SKEXP0110
 
-        // Update citations from memory plugin after response is complete
-        if (this._memoryPlugin.LastCitationMap.Count > 0)
-        {
-            botMessage.Citations = this._memoryPlugin.LastCitationMap.Values.ToList();
+            // Update citations from memory plugin after response is complete
+            if (this._memoryPlugin.LastCitationMap.Count > 0)
+            {
+                botMessage.Citations = this._memoryPlugin.LastCitationMap.Values.ToList();
+            }
+
+            // Send final update
+            await this._messageRelayHubContext.Clients.Group(chatId)
+                .SendAsync("ReceiveMessageUpdate", botMessage, cancellationToken);
+
+            return botMessage;
         }
-
-        // Send final update
-        await this._messageRelayHubContext.Clients.Group(chatId)
-            .SendAsync("ReceiveMessageUpdate", botMessage, cancellationToken);
-
-        return botMessage;
+        finally
+        {
+            sw.Stop();
+            this._agentTelemetry.RecordTurn(sw.Elapsed.TotalSeconds, provider, modelId, promptTokens, completionTokens);
+        }
     }
 
     /// <summary>
