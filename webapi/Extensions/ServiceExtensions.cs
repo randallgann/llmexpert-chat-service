@@ -337,6 +337,10 @@ public static class CopilotChatServiceExtensions
         services.AddScoped<ChatExtractionPlugin>();
         services.AddScoped<IChatCopilotAgentFactory, ChatCopilotAgentFactory>();
 
+        // Phase 6 (OBS-03) — agent-turn telemetry; MUST be singleton (IMeterFactory-backed meter,
+        // do not copy the AddScoped pattern from the neighboring agent-path registrations above).
+        services.AddSingleton<AgentTelemetry>();
+
         // Phase 20 — KB stats plugin (scoped like AgentMemoryPlugin)
         services.AddScoped<KbStatsPlugin>();
 

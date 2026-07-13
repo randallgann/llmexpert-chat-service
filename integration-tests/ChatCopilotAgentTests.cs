@@ -17,7 +17,9 @@ using CopilotChat.WebApi.Agents;
 using CopilotChat.WebApi.Hubs;
 using CopilotChat.WebApi.Models.Storage;
 using CopilotChat.WebApi.Options;
+using CopilotChat.WebApi.Plugins.KbStats;
 using CopilotChat.WebApi.Services;
+using CopilotChat.WebApi.Services.KbStatsBackend;
 using CopilotChat.WebApi.Storage;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
@@ -114,6 +116,12 @@ public class ChatCopilotAgentTests
         // UserKernelConfigRepository
         var mockUserKernelConfigRepo = Substitute.For<IUserKernelConfigRepository>();
 
+        // KbStatsPlugin (Phase 20) — required ctor param, missing here was a pre-existing gap.
+        var kbStatsPlugin = new KbStatsPlugin(Substitute.For<IKbStatsBackend>(), NullLogger<KbStatsPlugin>.Instance);
+
+        // AgentTelemetry (Phase 6, OBS-03) — test-only ctor overload taking a raw Meter.
+        var agentTelemetry = new AgentTelemetry(new System.Diagnostics.Metrics.Meter(AgentTelemetry.MeterName));
+
         var agent = new ChatCopilotAgent(
             kernel,
             chatMessageRepo,
@@ -121,8 +129,10 @@ public class ChatCopilotAgentTests
             mockHubContext,
             promptsOptions,
             memoryPlugin,
+            kbStatsPlugin,
             mockUserKernelConfigRepo,
-            NullLogger<ChatCopilotAgent>.Instance);
+            NullLogger<ChatCopilotAgent>.Instance,
+            agentTelemetry);
 
         return (agent, mockMessageStorage);
     }
