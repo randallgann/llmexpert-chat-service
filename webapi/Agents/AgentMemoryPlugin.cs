@@ -266,7 +266,7 @@ public class AgentMemoryPlugin
                 memoryName = tag.Single()!;
             }
             else if (result.Memory.Tags.TryGetValue("content_type", out var contentTypeTag) &&
-                     contentTypeTag.Count > 0 && contentTypeTag.Single() == "video_transcript")
+                     contentTypeTag.Count > 0 && TranscriptContentTypes.IsTranscriptContent(contentTypeTag.Single()))
             {
                 memoryName = "TranscriptContent";
             }

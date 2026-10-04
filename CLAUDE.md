@@ -89,7 +89,7 @@ The system uses two types of collections for comprehensive memory management:
 - **Content Types**: Video transcript segments with metadata (timestamps, video info)
 - **Search Parameters**: No document ID or memory name filters for maximum retrieval
 - **Relevance Threshold**: 0.3 (permissive to maximize transcript content discovery)
-- **Content Identification**: Tagged with `content_type: "video_transcript"`
+- **Content Identification**: Tagged with `content_type` = `video_transcript` (legacy import-transcript) or the import-content sourceType (`youtube`, `upload`, `url`). The accepted set lives in `TranscriptContentTypes` — both retrievers must use it, or imported content is searched and then silently dropped.
 
 #### Dual Collection Memory Retrieval
 
