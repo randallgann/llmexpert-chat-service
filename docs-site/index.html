@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SK → MAF Migration Investigation</title>
+  <link rel="stylesheet" href="assets/docs.css">
+</head>
+<body>
+<div class="wrap">
+
+  <header class="masthead">
+    <p class="eyebrow">chat-copilot · living docs</p>
+    <h1>Semantic Kernel → Microsoft Agent Framework</h1>
+    <p class="standfirst">
+      A working investigation into migrating this codebase off Semantic Kernel and onto
+      Microsoft Agent Framework. These pages are notes-in-progress, not conclusions — they
+      change as we learn.
+    </p>
+  </header>
+
+  <div class="note">
+    <span class="label">Where this came from</span>
+    <p>
+      An audit of this repo found the SK usage to be modern and correct — no deprecated planners,
+      no <code>ToolCallBehavior</code>, current-generation filters, zero obsolete-API warnings.
+      The problem was never the code. It was that <strong>two dependencies underneath it have been
+      discontinued by Microsoft</strong>: the SK Process Framework (which runs our live document and
+      transcript ingestion) and Kernel Memory (archived, no release in 14 months).
+    </p>
+    <p>
+      Since this product has no users yet and is still iterating, the decision was to migrate to
+      MAF now — while it is cheapest — rather than pay to exit both dead dependencies into a
+      framework Microsoft has stopped investing in.
+    </p>
+  </div>
+
+  <h2><span class="num">Pages</span>The investigation</h2>
+
+  <div class="cards">
+
+    <a class="card" href="pages/sk-vs-maf.html">
+      <h3>SK vs. MAF — side by side</h3>
+      <p>The architectural split, why Microsoft changed direction, and what the code actually
+         looks like in each framework.</p>
+      <div class="status"><span class="pill ok">ready</span></div>
+    </a>
+
+    <a class="card" href="pages/boundaries.html">
+      <h3>The boundary — object model</h3>
+      <p>Every place an SK type crosses into our code, mapped from source. Three rings, the cached
+         <code>Kernel</code>, and what the seam becomes under MAF.</p>
+      <div class="status"><span class="pill ok">ready</span></div>
+    </a>
+
+    <div class="card todo">
+      <h3>Tenancy spike</h3>
+      <p>The open question that gates everything: our <code>KernelManager</code> caches a configured
+         <code>Kernel</code> per <code>(userId, contextId)</code>. What is the MAF equivalent?</p>
+      <div class="status"><span class="pill warn">next</span></div>
+    </div>
+
+    <div class="card todo">
+      <h3>Process → Workflows</h3>
+      <p>Mapping our <code>ProcessBuilder</code> ingestion pipelines onto MAF Workflows.</p>
+      <div class="status"><span class="pill info">planned</span></div>
+    </div>
+
+    <div class="card todo">
+      <h3>Kernel Memory exit</h3>
+      <p>17 files touch <code>IKernelMemory</code>. Where does RAG live after it?</p>
+      <div class="status"><span class="pill info">planned</span></div>
+    </div>
+
+  </div>
+
+  <h2><span class="num">Ground truth</span>What we know today</h2>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>Thing</th><th>Status</th><th>Consequence for us</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Semantic Kernel</strong></td>
+          <td><span class="pill warn">maintained, not invested in</span></td>
+          <td>Alive — 1.78.0 shipped Jul 2026. Bug/security fixes only; new features go to MAF.
+              Support committed to ≥ Apr 2027. No EOL announced.</td>
+        </tr>
+        <tr>
+          <td><strong>SK Process Framework</strong></td>
+          <td><span class="pill dead">discontinued</span></td>
+          <td>Maintainer: <em>"We are not moving forward with the development of SK's Process
+              Framework."</em> Permanently alpha. We run it in production ingestion.</td>
+        </tr>
+        <tr>
+          <td><strong>Kernel Memory</strong></td>
+          <td><span class="pill dead">archived</span></td>
+          <td>Last release May 2025. Latest commit: <em>"Research project archive."</em> Never a
+              supported Microsoft product. 17 of our files depend on it.</td>
+        </tr>
+        <tr>
+          <td><strong>Microsoft Agent Framework</strong></td>
+          <td><span class="pill ok">GA — Apr 2026</span></td>
+          <td>The successor. Absorbs both dead dependencies: Process → Workflows,
+              Kernel Memory → memory/context providers + MEVD.</td>
+        </tr>
+        <tr>
+          <td><code>ITextEmbeddingGenerationService</code></td>
+          <td><span class="pill warn">obsolete</span></td>
+          <td>→ <code>IEmbeddingGenerator</code> (Microsoft.Extensions.AI). Worth doing now —
+              it's on the path to MAF, not a detour.</td>
+        </tr>
+        <tr>
+          <td><code>IChatCompletionService</code></td>
+          <td><span class="pill ok">not obsolete</span></td>
+          <td>Verified un-obsoleted in 1.78.0. Claims that it "stops working after 1.70" are false.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2><span class="num">Scope</span>How much of our code is in the blast radius</h2>
+
+  <p>36 files import Semantic Kernel. The cost is concentrated, not spread evenly:</p>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>Surface</th><th>Size</th><th>Migration risk</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>KernelManager</code> + <code>SemanticKernelProvider</code></td>
+          <td>695 lines · 14 files</td>
+          <td><strong>The hard part.</strong> Bespoke per-tenant kernel cache. Design-fit unknown.</td>
+        </tr>
+        <tr><td><code>IKernelMemory</code></td><td>17 files</td>
+            <td>High — but it's a dead dependency we must leave regardless.</td></tr>
+        <tr><td>Custom plugins &amp; process steps</td><td>5 files</td>
+            <td>Moderate — re-host as MAF tools / workflow executors.</td></tr>
+        <tr><td><code>IChatCompletionService</code>, <code>ChatHistory</code></td><td>6 · 10 files</td>
+            <td>Low — MAF has direct equivalents.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="note warn">
+    <span class="label">The one thing that could blow up the estimate</span>
+    <p>
+      Our entire design assumes <code>Kernel</code> is a thing you construct, configure per user,
+      and hold onto — cached by <code>userId:contextId</code>, each with its own model config and
+      Qdrant collection. MAF is agent-centric. Until we confirm how per-tenant configuration and
+      isolation are expressed in MAF, <strong>every estimate on this page is provisional.</strong>
+      That is what the tenancy spike is for, and it should happen before any migration plan is written.
+    </p>
+  </div>
+
+  <footer>
+    Living document · branch <code>docs/maf-migration-investigation</code> ·
+    run locally with <code>./docs-site/serve.sh</code>
+  </footer>
+
+</div>
+</body>
+</html>

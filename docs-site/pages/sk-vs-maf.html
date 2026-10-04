@@ -1,0 +1,639 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SK vs. MAF — side by side</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+<div class="wrap">
+
+  <nav class="crumbs"><a href="../index.html">← investigation index</a></nav>
+
+  <header class="masthead">
+    <p class="eyebrow">comparison · verified against GA docs, jul 2026</p>
+    <h1>Semantic Kernel vs. Microsoft&nbsp;Agent&nbsp;Framework</h1>
+    <p class="standfirst">
+      What actually changed, why Microsoft changed it, and what our code turns into.
+      The short version: <strong>MAF deletes the <code>Kernel</code></strong> — and that one
+      decision explains almost everything else on this page.
+    </p>
+  </header>
+
+  <div class="note warn">
+    <span class="label">Read this before you read anything else on the internet</span>
+    <p>
+      MAF <strong>renamed its core APIs between preview and GA</strong>. Most blog posts and
+      tutorials you'll find are stale and will not compile.
+    </p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Stale (preview)</th><th>Current (GA)</th></tr></thead>
+        <tbody>
+          <tr><td><code>CreateAIAgent(...)</code></td><td><code>AsAIAgent(...)</code></td></tr>
+          <tr><td><code>AgentThread</code></td><td><code>AgentSession</code></td></tr>
+          <tr><td><code>agent.GetNewThread()</code></td><td><code>await agent.CreateSessionAsync()</code></td></tr>
+          <tr><td><code>AgentRunResponse</code></td><td><code>AgentResponse</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Everything on this page uses the GA names, taken from Learn docs updated 2026-07-10.</p>
+  </div>
+
+  <h2><span class="num">01</span>The one idea that explains the rest</h2>
+
+  <p>
+    Semantic Kernel is built around the <code>Kernel</code>: a container you construct, load with
+    services and plugins, and then hand to things. An agent <em>has</em> a Kernel. A function
+    <em>runs on</em> a Kernel. It is a DI container, a plugin registry, and a filter pipeline
+    fused into one object — and because it's a configured, stateful object, you naturally end up
+    caching it. <strong>That's exactly what we did:</strong> a <code>ConcurrentDictionary</code> of
+    pre-built <code>Kernel</code>s keyed by <code>userId:contextId</code>, with a background service
+    evicting idle ones.
+  </p>
+  <p>
+    <strong>MAF has no <code>Kernel</code>.</strong> Not renamed — removed. The three jobs it did
+    were split apart and handed to things that already existed:
+  </p>
+
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>What SK's <code>Kernel</code> did</th><th>Where it lives in MAF</th></tr></thead>
+      <tbody>
+        <tr><td>Resolve + configure the AI service</td>
+            <td><code>IChatClient</code> — a <code>Microsoft.Extensions.AI</code> type, registered in DI directly</td></tr>
+        <tr><td>Hold the plugin/function collection</td>
+            <td>a <code>tools:</code> array on the agent — per-agent, not per-container</td></tr>
+        <tr><td>Run filters / cross-cutting concerns</td>
+            <td>middleware, composed via <code>.AsBuilder().Use(...)</code></td></tr>
+        <tr><td>Act as a service container</td>
+            <td><strong>your own <code>IServiceCollection</code>.</strong> MAF doesn't wrap it.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="src">
+    Migration guide, verbatim: SK — <em>"A <code>Kernel</code> registration is required in the service
+    container to be able to create an agent, as every agent abstraction needs to be initialized with a
+    <code>Kernel</code> property."</em> MAF — <em>"Agent Framework provides the <code>AIAgent</code>
+    type as the base abstraction class."</em>
+    <a href="https://learn.microsoft.com/en-us/agent-framework/migration-guide/from-semantic-kernel/">learn.microsoft.com</a>
+  </p>
+
+  <div class="diagram">
+    <div class="cap">The structural break — one container vs. composed parts</div>
+    <pre class="mermaid">
+flowchart TB
+  subgraph SK["SEMANTIC KERNEL"]
+    direction TB
+    K["Kernel<br/><i>container: services + plugins + filters</i>"]
+    KS["AI services<br/>IChatCompletionService"]
+    KP["KernelPlugin collection<br/>[KernelFunction] methods"]
+    KF["Filters<br/>IFunctionInvocationFilter<br/>IPromptRenderFilter<br/>IAutoFunctionInvocationFilter"]
+    KA["ChatCompletionAgent<br/><i>{ Kernel = k }</i>"]
+    KT["ChatHistoryAgentThread"]
+    KS --> K
+    KP --> K
+    KF --> K
+    K --> KA
+    KA --> KT
+  end
+
+  subgraph MAF["MICROSOFT AGENT FRAMEWORK"]
+    direction TB
+    CC["IChatClient<br/><i>M.E.AI · singleton</i>"]
+    TL["AIFunction[]<br/><i>tools: on the agent</i>"]
+    MW["Middleware<br/><i>.AsBuilder().Use(...)</i>"]
+    CP["AIContextProvider<br/><i>memory / RAG / dynamic tools</i>"]
+    AG["AIAgent<br/><i>ChatClientAgent · singleton</i>"]
+    SESS["AgentSession<br/><i>ALL conversation state</i>"]
+    CC --> AG
+    TL --> AG
+    MW --> AG
+    CP --> AG
+    AG -->|CreateSessionAsync| SESS
+    SESS -.->|passed INTO RunAsync| AG
+  end
+
+  SK ~~~ MAF
+    </pre>
+  </div>
+
+  <div class="note maf">
+    <span class="label">The load-bearing consequence</span>
+    <p>
+      In SK, the configured object (<code>Kernel</code>) is the thing you cache, and conversation
+      state hangs off it. In MAF it inverts: <strong>the agent is a stateless singleton, and all
+      per-conversation state lives in an <code>AgentSession</code> you pass <em>into</em>
+      <code>RunAsync</code>.</strong> Microsoft states this directly for context providers:
+    </p>
+    <p>
+      <em>"An <code>AIContextProvider</code> instance is attached to an agent and the same instance
+      would be used for all sessions. This means that the <code>AIContextProvider</code> should not
+      store any session specific state in the provider instance… Instead, the
+      <code>AIContextProvider</code> can store any session specific values in the
+      <code>AgentSession</code> itself."</em>
+    </p>
+    <p class="src">
+      <a href="https://learn.microsoft.com/en-us/agent-framework/agents/conversations/context-providers">agents/conversations/context-providers</a>
+    </p>
+  </div>
+
+  <h2><span class="num">02</span>Why Microsoft went this way</h2>
+
+  <p>
+    This is not a rewrite-for-its-own-sake. Microsoft's stated rationale is a <strong>merger</strong>:
+    Semantic Kernel and AutoGen were two teams solving overlapping problems from opposite ends —
+    SK the enterprise/production line, AutoGen the research line for multi-agent work. MAF is those
+    two collapsed into one, built by the same teams.
+  </p>
+
+  <div class="note">
+    <span class="label">First-party — "Why Agent Framework?"</span>
+    <p>
+      <em>"Semantic Kernel and AutoGen pioneered the concepts of AI agents and multi-agent
+      orchestration. <strong>The Agent Framework is the direct successor, created by the same
+      teams.</strong> It combines AutoGen's simple abstractions for single- and multi-agent patterns
+      with Semantic Kernel's enterprise-grade features such as session-based state management, type
+      safety, filters, telemetry, and extensive model and embedding support. Beyond merging the two,
+      Agent Framework introduces workflows that give developers explicit control over multi-agent
+      execution paths, plus a robust state management system for long-running and human-in-the-loop
+      scenarios. In short, Agent Framework is the next generation of both Semantic Kernel and
+      AutoGen."</em>
+    </p>
+    <p class="src"><a href="https://learn.microsoft.com/en-us/agent-framework/overview/">learn.microsoft.com/agent-framework/overview</a></p>
+  </div>
+
+  <p>Reading between the lines of the API surface, three forces are visible:</p>
+
+  <ul>
+    <li>
+      <strong>Standardize on <code>Microsoft.Extensions.AI</code>.</strong> SK invented its own
+      types for everything — <code>IChatCompletionService</code>, <code>ChatHistory</code>,
+      <code>KernelFunction</code>. Those now exist as first-class .NET-wide abstractions
+      (<code>IChatClient</code>, <code>ChatMessage</code>, <code>AIFunction</code>). SK's versions
+      became a parallel universe with bridges. MAF just <em>uses</em> the standard ones — which is
+      why its tool type is <code>AIFunctionFactory.Create(...)</code>, from M.E.AI, not from MAF.
+    </li>
+    <li>
+      <strong>Delete the ceremony.</strong> Registering a tool in SK took four steps: attribute the
+      method → wrap in a plugin → add to the kernel → give the kernel to the agent. In MAF it's one
+      argument. Microsoft's own framing for the migration is <em>"Simplified API… Better
+      Performance… Unified Interface."</em>
+    </li>
+    <li>
+      <strong>Make orchestration explicit and durable.</strong> SK Process was event-driven pub/sub
+      — flexible, but you couldn't statically see or verify the flow. MAF Workflows is a typed
+      directed graph with deterministic supersteps and checkpointing. That's a deliberate trade of
+      flexibility for inspectability (see §05).
+    </li>
+  </ul>
+
+  <h2><span class="num">03</span>The code, side by side</h2>
+
+  <h3>Creating an agent with a tool</h3>
+
+  <div class="split">
+    <div class="col sk">
+      <div class="col-head">Semantic Kernel · what we have</div>
+      <div class="col-body">
+<pre><code><span class="c">// 1. attribute the method</span>
+<span class="k">public class</span> <span class="t">MenuPlugin</span> {
+  [<span class="n">KernelFunction</span>, <span class="n">Description</span>(<span class="s">"Get menu items"</span>)]
+  <span class="k">public</span> <span class="t">MenuItem</span>[] <span class="t">GetMenu</span>() =&gt; ...;
+}
+
+<span class="c">// 2. build a Kernel, 3. add the plugin</span>
+<span class="k">var</span> builder = <span class="t">Kernel</span>.CreateBuilder();
+builder.AddOpenAIChatCompletion(model, apiKey);
+builder.Plugins.AddFromType&lt;<span class="t">MenuPlugin</span>&gt;();
+<span class="t">Kernel</span> kernel = builder.Build();
+
+<span class="c">// 4. give the Kernel to the agent</span>
+<span class="k">var</span> agent = <span class="k">new</span> <span class="t">ChatCompletionAgent</span> {
+  <span class="t">Kernel</span> = kernel,
+  <span class="t">Instructions</span> = <span class="s">"You are a helpful assistant"</span>,
+  <span class="t">Arguments</span> = <span class="k">new</span>(<span class="k">new</span> <span class="t">PromptExecutionSettings</span> {
+    <span class="t">FunctionChoiceBehavior</span> =
+      <span class="t">FunctionChoiceBehavior</span>.Auto()
+  })
+};
+
+<span class="t">ChatHistoryAgentThread</span> thread = <span class="k">new</span>();
+<span class="k">var</span> reply = <span class="k">await</span> agent.InvokeAsync(msg, thread);</code></pre>
+        <p class="src">This is <code>webapi/Agents/ChatCopilotAgent.cs:148</code> in spirit.</p>
+      </div>
+    </div>
+
+    <div class="col maf">
+      <div class="col-head">Agent Framework · what it becomes</div>
+      <div class="col-body">
+<pre><code><span class="c">// tools are just methods. no framework attribute.</span>
+<span class="c">// [Description] is System.ComponentModel — optional.</span>
+[<span class="n">Description</span>(<span class="s">"Get menu items"</span>)]
+<span class="k">static</span> <span class="t">MenuItem</span>[] <span class="t">GetMenu</span>() =&gt; ...;
+
+<span class="c">// one call: client -&gt; agent, tools inline</span>
+<span class="t">AIAgent</span> agent = <span class="k">new</span> <span class="t">OpenAIClient</span>(apiKey)
+  .GetChatClient(model)
+  .AsAIAgent(
+     instructions: <span class="s">"You are a helpful assistant"</span>,
+     tools: [<span class="t">AIFunctionFactory</span>.Create(<span class="t">GetMenu</span>)]);
+
+<span class="c">// state is a session you pass IN</span>
+<span class="t">AgentSession</span> session = <span class="k">await</span> agent.CreateSessionAsync();
+<span class="k">var</span> reply = <span class="k">await</span> agent.RunAsync(msg, session);</code></pre>
+        <p class="src">
+          There is no <code>FunctionChoiceBehavior</code>. Auto-invocation is the
+          <strong>default</strong>: <code>ChatClientAgent</code> wraps the client in
+          <code>FunctionInvokingChatClient</code> unless you set
+          <code>UseProvidedChatClientAsIs = true</code>.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <div class="note">
+    <span class="label">What died in that diff</span>
+    <p>
+      <code>Kernel</code>, <code>KernelBuilder</code>, <code>[KernelFunction]</code>,
+      <code>KernelPlugin</code>, <code>PromptExecutionSettings</code>,
+      <code>FunctionChoiceBehavior</code>, <code>ChatHistoryAgentThread</code>. Seven SK concepts
+      collapse into <code>IChatClient</code> + <code>AIFunction</code> + <code>AgentSession</code>,
+      and <strong>all three of those are <code>Microsoft.Extensions.AI</code> types, not MAF
+      types.</strong> MAF is a thin layer over the standard .NET AI abstractions. That is the whole
+      design thesis.
+    </p>
+  </div>
+
+  <h3>Filters → middleware</h3>
+
+  <p>
+    Our three filter classes in <code>webapi/Filters/</code> map onto MAF's middleware, but the
+    shapes differ: MAF composes middleware into a <em>new</em> agent rather than registering into a
+    container, and it adds a layer SK never had (wrapping the entire run).
+  </p>
+
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Ours (SK)</th><th>MAF equivalent</th><th>Note</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><code>IFunctionInvocationFilter</code><br><code>IAutoFunctionInvocationFilter</code></td>
+          <td><strong>Function middleware</strong><br><code>.AsBuilder().Use(fn)</code></td>
+          <td>Both collapse to one hook. Requires an agent using <code>FunctionInvokingChatClient</code> (i.e. <code>ChatClientAgent</code>).</td>
+        </tr>
+        <tr>
+          <td><code>IPromptRenderFilter</code></td>
+          <td><strong>Chat-client middleware</strong> <span class="pill warn">not a clean match</span></td>
+          <td>MAF has <strong>no prompt-templating stage</strong> — instructions are just a string on <code>ChatOptions</code>. Closest analog intercepts the model call itself.</td>
+        </tr>
+        <tr>
+          <td><em>(nothing)</em></td>
+          <td><strong>Agent-run middleware</strong></td>
+          <td>New. Wraps the whole <code>RunAsync</code>. No SK equivalent.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="diagram">
+    <div class="cap">MAF agent pipeline — documented execution order</div>
+    <pre class="mermaid">
+flowchart LR
+  IN["RunAsync(messages, session)"] --> AM["agent middleware"]
+  AM --> CH["ChatHistoryProvider<br/><i>load history</i>"]
+  CH --> CP["AIContextProvider(s)<br/><i>inject memory / RAG / tools</i>"]
+  CP --> CM["IChatClient middleware"]
+  CM --> LLM["IChatClient → model"]
+  LLM --> FM["function middleware<br/><i>on each tool call</i>"]
+  FM --> LLM
+  LLM --> OUT["AgentResponse"]
+    </pre>
+  </div>
+
+  <h2><span class="num">04</span>Tenancy — the part that decides our estimate</h2>
+
+  <div class="note dead">
+    <span class="label">This is the finding that matters most to us</span>
+    <p>
+      Our <code>KernelManager</code> (369 lines) caches a mutable, pre-configured <code>Kernel</code>
+      per <code>(userId, contextId)</code>, with <code>KernelCleanupService</code> evicting idle
+      entries. <strong>MAF has no analog for this — and is arguably designed to make it
+      unnecessary.</strong> The three things we cache separate cleanly into things that don't need
+      caching at all.
+    </p>
+  </div>
+
+  <div class="diagram">
+    <div class="cap">Our tenancy today (SK) vs. the MAF-idiomatic shape</div>
+    <pre class="mermaid">
+flowchart TB
+  subgraph NOW["TODAY — KernelManager"]
+    direction TB
+    R1["request<br/>(userId, contextId)"]
+    KM["KernelManager<br/><i>ConcurrentDictionary</i>"]
+    UK["UserKernelInfo<br/><i>cached configured Kernel</i>"]
+    CL["KernelCleanupService<br/><i>evict idle</i>"]
+    QD1["Qdrant collection<br/>cc_user_ctx_*"]
+    R1 --> KM --> UK --> QD1
+    CL -.evicts.-> KM
+  end
+
+  subgraph MAFW["MAF-IDIOMATIC"]
+    direction TB
+    R2["request<br/>(userId, contextId)"]
+    CC2["IChatClient<br/><i>singleton per endpoint</i>"]
+    AG2["ChatClientAgent<br/><i>ChatOptions: ModelId,<br/>Temperature, Instructions</i>"]
+    CP2["AIContextProvider<br/><i>scopes vector search<br/>by tenant</i>"]
+    SS["AgentSession<br/><i>holds tenant identity<br/>via ProviderSessionState</i>"]
+    QD2["Qdrant via MEVD"]
+    R2 --> AG2
+    CC2 --> AG2
+    AG2 --> CP2 --> QD2
+    R2 --> SS -.-> CP2
+  end
+
+  NOW ~~~ MAFW
+    </pre>
+  </div>
+
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>What we cache per tenant</th><th>Why it needed caching in SK</th><th>Where it goes in MAF</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>Model config (endpoint, model, temperature)</td>
+          <td>Baked into the <code>Kernel</code> at build time — expensive to rebuild</td>
+          <td><code>ChatOptions</code> on <code>ChatClientAgentOptions</code>. A cheap config object, <strong>not a service container.</strong> Nothing to evict.</td>
+        </tr>
+        <tr>
+          <td>Enabled plugins</td>
+          <td>Registered into the <code>Kernel</code>'s plugin collection</td>
+          <td>a <code>tools:</code> array — or dynamically per-run, since <code>AIContext</code> can contribute <strong>Tools</strong> as well as messages.</td>
+        </tr>
+        <tr>
+          <td>Per-user Qdrant collection</td>
+          <td>Wired into the kernel's memory service</td>
+          <td>An <code>AIContextProvider</code> that scopes its MEVD search by tenant. Qdrant is a Microsoft-maintained MEVD connector.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="note warn">
+    <span class="label">Two hazards this creates — both real, both new</span>
+    <p>
+      <strong>1. Provider instances are shared across all sessions.</strong> If we port our
+      per-tenant memory logic into an <code>AIContextProvider</code>, that provider is a
+      <em>singleton across every user</em>. Tenant identity must live in the
+      <code>AgentSession</code> (via <code>ProviderSessionState&lt;T&gt;</code>), never in a field on
+      the provider. Getting this wrong is a cross-tenant data leak, and it is the single most
+      dangerous mistake available in this migration.
+    </p>
+    <p>
+      <strong>2. Sessions are agent-specific.</strong> Microsoft: <em>"Sessions are agent/service-specific.
+      Reusing a session with a different agent configuration or provider can lead to invalid
+      context."</em> Our <code>POST /api/kernel/create</code> endpoint <em>refreshes</em> a user's
+      kernel config on demand. In MAF, changing a tenant's model config means their old serialized
+      sessions must not be rehydrated against the new agent. Our current design never had to think
+      about this.
+    </p>
+    <p>
+      Microsoft also warns, in a multi-tenant context specifically: <em>"do not treat
+      <code>service_session_id</code>… as end-user authorization boundaries… verify the authenticated
+      user or tenant before resuming a conversation."</em>
+    </p>
+  </div>
+
+  <div class="note unverified">
+    <span class="label">Unverified — flag it, don't assume it</span>
+    <p>
+      Microsoft <strong>never documents <code>AIAgent</code> as thread-safe</strong>, and never says
+      "an agent is cheap to construct per request." What they <em>do</em> is register agents as
+      keyed singletons in every DI sample and push all mutable state into <code>AgentSession</code>.
+      "Construct a per-tenant agent per request" is a <em>plausible inference</em>, not a documented
+      guarantee. It's also unconfirmed whether <code>AddAIAgent</code> supports a dynamic per-tenant
+      key factory — the hosting docs only show static string keys, and there's an open issue
+      (<code>microsoft/agent-framework#2149</code>) suggesting DI ergonomics here are still moving.
+      <strong>This is precisely what the tenancy spike must settle.</strong>
+    </p>
+  </div>
+
+  <h2><span class="num">05</span>Process Framework → Workflows</h2>
+
+  <p>
+    Our ingestion pipelines (<code>webapi/Processes/DocumentIngest/</code>,
+    <code>TranscriptIngest/</code>) run on SK's Process Framework, which Microsoft has discontinued.
+    The successor is MAF Workflows — and it is a genuinely different execution model, not a port.
+  </p>
+
+  <div class="split">
+    <div class="col sk">
+      <div class="col-head">SK Process · event-driven pub/sub</div>
+      <div class="col-body">
+<pre><code><span class="k">var</span> builder = <span class="k">new</span> <span class="t">ProcessBuilder</span>(<span class="s">"DocumentIngest"</span>);
+<span class="k">var</span> prep = builder.AddStepFromType&lt;<span class="t">PrepareDocumentStep</span>&gt;();
+<span class="k">var</span> ing  = builder.AddStepFromType&lt;<span class="t">IngestDocumentStep</span>&gt;();
+
+builder
+  .OnInputEvent(<span class="s">"Start"</span>)
+  .SendEventTo(<span class="k">new</span>(prep));
+
+prep
+  .OnEvent(<span class="s">"Prepared"</span>)
+  .SendEventTo(<span class="k">new</span>(ing));
+
+<span class="k">var</span> process = builder.Build();
+<span class="k">await</span> <span class="t">LocalKernelProcessFactory</span>
+  .StartAsync(process, kernel, initialEvent);</code></pre>
+        <p class="src">
+          Steps emit <em>named events</em>. Routing is by string. The flow only exists at runtime —
+          you cannot statically verify it, and a typo in an event name fails silently.
+        </p>
+      </div>
+    </div>
+
+    <div class="col maf">
+      <div class="col-head">MAF Workflows · typed directed graph</div>
+      <div class="col-body">
+<pre><code><span class="k">internal sealed partial class</span> <span class="t">PrepareExecutor</span>()
+    : <span class="t">Executor</span>(<span class="s">"Prepare"</span>)
+{
+  [<span class="n">MessageHandler</span>]
+  <span class="k">private async</span> <span class="t">ValueTask</span> <span class="t">HandleAsync</span>(
+      <span class="t">RawDoc</span> msg, <span class="t">IWorkflowContext</span> ctx)
+  {
+    <span class="k">var</span> prepared = Prepare(msg);
+    <span class="k">await</span> ctx.SendMessageAsync(prepared);
+  }
+}
+
+<span class="c">// edges are wired by object, not by string</span>
+<span class="t">WorkflowBuilder</span> builder = <span class="k">new</span>(prepare);
+builder.AddEdge(prepare, ingest);
+<span class="k">var</span> workflow = builder.Build();
+
+<span class="t">StreamingRun</span> run = <span class="k">await</span> <span class="t">InProcessExecution</span>
+    .RunStreamingAsync(workflow, input);
+
+<span class="k">await foreach</span> (<span class="t">WorkflowEvent</span> e <span class="k">in</span> run.WatchStreamAsync())
+{
+  <span class="k">if</span> (e <span class="k">is</span> <span class="t">WorkflowOutputEvent</span> o) { ... }
+}</code></pre>
+        <p class="src">
+          Routing is by <strong>message type</strong>, validated at build time. The graph is
+          inspectable before it runs.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <div class="diagram">
+    <div class="cap">Execution model — the real difference</div>
+    <pre class="mermaid">
+flowchart TB
+  subgraph P["SK PROCESS · pub/sub"]
+    direction LR
+    PS1["Step A"] -->|emits<br/>'Prepared'| BUS(("event<br/>bus"))
+    BUS -->|subscribed| PS2["Step B"]
+    PS2 -->|emits<br/>'Ingested'| BUS
+    BUS -.->|routing by STRING<br/>resolved at runtime| PS3["Step C"]
+  end
+
+  subgraph W["MAF WORKFLOWS · Pregel / BSP supersteps"]
+    direction LR
+    WA["Executor A"] -->|typed edge| WB["Executor B"]
+    WA -->|typed edge| WC["Executor C"]
+    WB --> WD["Executor D"]
+    WC --> WD
+    BAR{{"⏸ superstep barrier<br/>ALL parallel executors must finish<br/>before the graph advances"}}
+    WB -.-> BAR
+    WC -.-> BAR
+    BAR -.-> WD
+  end
+
+  P ~~~ W
+    </pre>
+  </div>
+
+  <div class="note maf">
+    <span class="label">First-party — the execution model</span>
+    <p>
+      <em>"The framework uses a modified Pregel execution model — a Bulk Synchronous Parallel (BSP)
+      approach with superstep-based processing… The most important characteristic is the
+      synchronization barrier between supersteps. Within a single superstep, all triggered executors
+      run in parallel, but the workflow does not advance to the next superstep until every executor
+      completes."</em>
+    </p>
+    <p class="src"><a href="https://learn.microsoft.com/en-us/agent-framework/workflows/workflows">agent-framework/workflows</a></p>
+  </div>
+
+  <p>
+    <strong>What we gain:</strong> deterministic execution, checkpointing at superstep boundaries
+    (which matters a lot for long ingestion runs), and build-time type validation of the routing —
+    no more silently-misrouted string events.
+    <strong>What it costs:</strong> the barrier is real. A slow parallel branch blocks the whole
+    superstep, and the docs explicitly advise consolidating chained steps into a single executor to
+    work around it. Our ingest pipelines are mostly linear, so this is likely a non-issue for us —
+    but it's a design constraint to know before we fan anything out.
+  </p>
+
+  <h2><span class="num">06</span>Memory, after Kernel Memory</h2>
+
+  <p>
+    Kernel Memory is archived, and 17 of our files touch <code>IKernelMemory</code>. MAF doesn't
+    ship a replacement <em>product</em> — it ships an <strong>extension point</strong>
+    (<code>AIContextProvider</code>) plus the standard vector abstraction
+    (<strong>MEVD</strong>, <code>Microsoft.Extensions.VectorData</code>).
+  </p>
+
+  <div class="note">
+    <span class="label">First-party</span>
+    <p>
+      <em>"To integrate with vector stores, we rely on the Microsoft.Extensions.VectorData.Abstractions
+      package which provides a unified layer of abstractions for interacting with vector stores in
+      .NET… Where Agent Framework components rely on a vector store, they use these abstractions to
+      allow you to choose your preferred implementation."</em>
+    </p>
+    <p class="src"><a href="https://learn.microsoft.com/en-us/agent-framework/integrations/">agent-framework/integrations</a></p>
+  </div>
+
+  <p>
+    <strong>Qdrant is a Microsoft-maintained MEVD connector</strong> — which is the good news buried
+    in all of this. Our dual-collection Qdrant architecture (<code>cc_{userId}_{contextId}_{type}</code>)
+    doesn't need to survive Kernel Memory; it needs to survive as MEVD calls inside an
+    <code>AIContextProvider</code>. Since much of our code already talks to Qdrant fairly directly,
+    the Kernel Memory exit may be less painful than the 17-file count suggests.
+  </p>
+
+  <p>
+    An <code>AIContext</code> can contribute <strong>Messages, Tools, <em>and</em> Instructions</strong>
+    — so RAG injection, dynamic tool exposure, and a dynamic system prompt all flow through the same
+    hook. That single hook is roughly what our <code>AgentMemoryPlugin</code> +
+    <code>ChatExtractionPlugin</code> + memory-balance logic do today, spread across several files.
+  </p>
+
+  <h2><span class="num">07</span>Scorecard</h2>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>Concern</th><th>Semantic Kernel</th><th>Agent Framework</th><th>Our port</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Core object</td><td><code>Kernel</code> (container)</td><td><code>AIAgent</code> (+ M.E.AI types)</td><td><span class="pill warn">redesign</span></td></tr>
+        <tr><td>Conversation state</td><td><code>ChatHistoryAgentThread</code></td><td><code>AgentSession</code> (passed in)</td><td><span class="pill ok">mechanical</span></td></tr>
+        <tr><td>Tools</td><td><code>[KernelFunction]</code> + plugin + kernel</td><td><code>AIFunctionFactory.Create(m)</code></td><td><span class="pill ok">mechanical</span></td></tr>
+        <tr><td>Auto tool-calling</td><td><code>FunctionChoiceBehavior.Auto()</code></td><td>default (<code>FunctionInvokingChatClient</code>)</td><td><span class="pill ok">delete code</span></td></tr>
+        <tr><td>Filters</td><td>3 filter interfaces</td><td>middleware via <code>.AsBuilder()</code></td><td><span class="pill ok">mechanical</span></td></tr>
+        <tr><td>Prompt templating</td><td><code>IPromptRenderFilter</code>, templates</td><td><span class="pill warn">no analog</span></td><td><span class="pill warn">rethink</span></td></tr>
+        <tr><td>Orchestration</td><td>Process Fwk <span class="pill dead">discontinued</span></td><td>Workflows (graph/BSP)</td><td><span class="pill warn">rewrite</span></td></tr>
+        <tr><td>Memory / RAG</td><td>Kernel Memory <span class="pill dead">archived</span></td><td><code>AIContextProvider</code> + MEVD</td><td><span class="pill warn">rewrite</span></td></tr>
+        <tr><td>Multi-tenancy</td><td>cached <code>Kernel</code> per user</td><td><span class="pill warn">no analog — by design</span></td><td><span class="pill dead">spike first</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="note maf">
+    <span class="label">Net read</span>
+    <p>
+      Most of this migration is <strong>deletion</strong>, not translation — MAF's whole thesis is
+      that SK made you assemble machinery you shouldn't have had to assemble. Tools, filters,
+      threads, and auto-invocation all get simpler or vanish.
+    </p>
+    <p>
+      The cost is concentrated in exactly two places, and they're the two we already knew about:
+      <strong>the Process pipelines</strong> (a real rewrite onto a different execution model) and
+      <strong><code>KernelManager</code></strong> (whose entire reason for existing — caching a
+      configured <code>Kernel</code> — is a concept MAF deleted). Everything else is mechanical.
+    </p>
+    <p>
+      Which is why the next move is the <strong>tenancy spike</strong>, not a migration plan. If
+      per-tenant configuration in MAF turns out to be a keyed-singleton-per-user, this is
+      straightforward. If it needs dynamic agent construction per request, we need to know whether
+      that's supported before we commit — and Microsoft has not documented it.
+    </p>
+  </div>
+
+  <footer>
+    Living document · sources: Microsoft Learn <code>/agent-framework/</code> (updated 2026-07-10),
+    nuget.org, microsoft/agent-framework · MAF core <code>Microsoft.Agents.AI</code> 1.13.0 (2026-07-03)
+    · <span class="pill info">unverified</span> markers are load-bearing — don't quietly upgrade them to fact
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+<script>
+  const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  mermaid.initialize({
+    startOnLoad: true,
+    theme: dark ? 'dark' : 'neutral',
+    themeVariables: { fontFamily: 'ui-monospace, SF Mono, Menlo, monospace', fontSize: '13px' },
+    flowchart: { curve: 'basis', padding: 16 }
+  });
+</script>
+</body>
+</html>

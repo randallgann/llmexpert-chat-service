@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The boundary — CopilotChat ↔ SK ↔ MAF</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+<div class="wrap">
+
+  <nav class="crumbs"><a href="../index.html">← investigation index</a> · <a href="sk-vs-maf.html">SK vs MAF</a></nav>
+
+  <header class="masthead">
+    <p class="eyebrow">object model · mapped from source, not from memory</p>
+    <h1>Where our code ends and the framework begins</h1>
+    <p class="standfirst">
+      Every place a <code>Microsoft.SemanticKernel</code> type crosses into
+      <code>CopilotChat.WebApi</code> — and what that seam becomes under MAF. Types, lifetimes, and
+      the two cached instances that decide the whole migration.
+    </p>
+  </header>
+
+  <div class="note maf">
+    <span class="label">The finding, up front</span>
+    <p>
+      The app is <strong>three concentric rings</strong>, and most of it is further from the
+      framework than the raw import count suggests. The entire storage layer, auth, options, and
+      <strong>7 of 16 controllers</strong> contain zero SK references. The framework is not woven
+      through the app — it is concentrated in a middle ring whose <em>only job is to hold and hand
+      out a <code>Kernel</code></em>, and that ring is precisely what MAF deletes.
+    </p>
+  </div>
+
+  <h2><span class="num">01</span>Three rings</h2>
+
+  <div class="diagram">
+    <div class="cap">Today — concentric coupling to Semantic Kernel</div>
+    <pre class="mermaid">
+flowchart TB
+  subgraph R1["RING 1 · SK-FREE CORE — survives migration untouched"]
+    direction TB
+    ST["webapi/Storage/*<br/><i>IStorageEntity · IStorageContext&lt;T&gt;<br/>Repository&lt;T&gt; · Volatile/FileSystem/Cosmos</i>"]
+    PC["7 pure controllers<br/><i>ChatParticipant · Maintenance · Models<br/>Plugin · SpeechToken · UserConfig · MetadataAudit</i>"]
+    OP["Options/* · Auth/* · Hubs/*"]
+  end
+
+  subgraph R2["RING 2 · SK-ADJACENT — holds Kernel, but uses no SK primitives"]
+    direction TB
+    KM2["IKernelManager / KernelManager<br/><i>singleton</i>"]
+    UKI["UserKernelInfo<br/><i>holds the Kernel</i>"]
+    SKP["ISemanticKernelProvider<br/>SemanticKernelProvider"]
+    KCS["KernelCleanupService<br/><i>BackgroundService</i>"]
+    ACF["IChatCopilotAgentFactory"]
+  end
+
+  subgraph R3["RING 3 · SK-SATURATED — transacts in SK types"]
+    direction TB
+    CP3["ChatPlugin<br/>ChatCopilotAgent"]
+    PL3["AgentMemoryPlugin · KbStatsPlugin<br/>ChatExtractionPlugin · MsGraphOboPlugin"]
+    FL3["3 filters<br/>AnthropicChatCompletionService"]
+    PS3["4 × KernelProcessStep<br/><i>SKEXP0080 · discontinued</i>"]
+    CT3["ChatController · KernelController<br/>DocumentController · TranscriptImportController"]
+  end
+
+  SK[["Microsoft.SemanticKernel"]]
+  KMEM[["Microsoft.KernelMemory<br/><i>SEPARATE LIBRARY · archived</i>"]]
+
+  R3 --> SK
+  R2 -.->|holds Kernel| SK
+  R3 --> KMEM
+  R1 -.->|no framework refs| R2
+  R2 --> R3
+    </pre>
+  </div>
+
+  <div class="note warn">
+    <span class="label">The distinction everyone collapses</span>
+    <p>
+      <strong>Semantic Kernel and Kernel Memory are two different libraries with two different
+      boundaries.</strong> <code>Kernel</code> and <code>IKernelMemory</code> are independent object
+      graphs that never touch — the per-user <code>Kernel</code> does not even have
+      <code>IKernelMemory</code> registered in its service container (there's a comment in
+      <code>TranscriptImportController.cs:255-259</code> saying exactly this). They meet in only
+      three places: plugins that hold both, Process steps that pull <code>IKernelMemory</code> out of
+      <code>kernel.Services</code>, and <code>SemanticKernelProvider</code> reading KM's config to
+      pick a text generator. <strong>Both are dying, but they are separate migrations.</strong>
+    </p>
+  </div>
+
+  <h2><span class="num">02</span>The seam, at instance level</h2>
+
+  <p>
+    Interfaces alone hide the thing that matters. The reason <code>KernelManager</code> exists is a
+    single cached, mutable instance — and you cannot see why MAF makes it unnecessary without
+    looking at it.
+  </p>
+
+  <div class="diagram">
+    <div class="cap">Today — the cached <code>Kernel</code> and its keeper</div>
+    <pre class="mermaid">
+classDiagram
+  class KernelManager {
+    &lt;&lt;singleton&gt;&gt;
+    -ConcurrentDictionary _userKernels
+    -IUserKernelConfigRepository _configRepository
+    -ISemanticKernelProvider _semanticKernelProvider
+    -IQdrantCollectionManager _qdrantCollectionManager
+    -IUserApiKeyRetrievalService _userApiKeyService
+    +GetUserKernelAsync(userId, contextId) Kernel
+    +GetInactiveKernelKeys(threshold) keys
+    +ReleaseUserKernelAsync(userId, contextId) void
+  }
+  note for KernelManager "cache key is userId colon contextId. contextId defaults to 'default'."
+
+  class UserKernelInfo {
+    +string UserId
+    +string ContextId
+    +Kernel Kernel
+    +DateTime LastAccessTime
+    +GetKernel() Kernel
+    +UpdateLastAccessTime() void
+  }
+  note for UserKernelInfo "THE cached instance. GetKernel has a side effect: it touches LastAccessTime."
+
+  class Kernel {
+    &lt;&lt;Microsoft.SemanticKernel&gt;&gt;
+    +IServiceProvider Services
+    +KernelPluginCollection Plugins
+    +InvokeAsync(fn, args) FunctionResult
+    +Clone() Kernel
+  }
+
+  class SemanticKernelProvider {
+    &lt;&lt;singleton&gt;&gt;
+    -Kernel _defaultKernel
+    +GetCompletionKernel() Kernel
+    +GetCompletionKernel(userConfig) Kernel
+  }
+  note for SemanticKernelProvider "GetCompletionKernel(config) builds a FRESH kernel every call. No cache."
+
+  class KernelCleanupService {
+    &lt;&lt;BackgroundService&gt;&gt;
+    -TimeSpan _cleanupInterval
+    -TimeSpan _kernelMaxInactiveTime
+    +ExecuteAsync(ct) void
+  }
+  note for KernelCleanupService "Runs every 30 min. Evicts kernels idle over 60 min. LRU, unbounded count."
+
+  KernelManager "1" o-- "N" UserKernelInfo : caches
+  UserKernelInfo "1" *-- "1" Kernel : HOLDS
+  KernelManager --> SemanticKernelProvider : builds via
+  SemanticKernelProvider ..> Kernel : creates
+  KernelCleanupService --> KernelManager : evicts from
+    </pre>
+  </div>
+
+  <p>
+    Reading that graph, the purpose of the middle ring becomes obvious: <strong>a <code>Kernel</code>
+    is expensive to assemble, so we cache one per tenant, so we need a service to evict them.</strong>
+    Every box exists because of the box below it. Notice too that <code>Kernel</code> is
+    <strong>never registered in DI</strong> — the old <code>AddScoped&lt;Kernel&gt;</code> is
+    commented out. Kernels come only from <code>IKernelManager</code>. That is unusual, and it is a
+    tell: the framework's central object didn't fit the container, so we built a container for it.
+  </p>
+
+  <h3>What building one actually does</h3>
+
+  <div class="diagram">
+    <div class="cap"><code>CreateUserKernelInfoAsync</code> — 9 steps to get one Kernel</div>
+    <pre class="mermaid">
+flowchart TB
+  A["GetUserKernelAsync(userId, contextId)"] --> B{"cache hit?<br/><i>key: userId:contextId</i>"}
+  B -->|yes| Z["UserKernelInfo.GetKernel()<br/><i>touches LastAccessTime</i>"]
+  B -->|no| C["1· EnsureCollectionExistsAsync<br/><i>Qdrant collection for tenant</i>"]
+  C --> D["2· GetConfigAsync → UserKernelConfig<br/><i>or create + persist default</i>"]
+  D --> E["3· PopulateUserApiKeysAsync<br/><i>fetch provider key from api-service</i>"]
+  E --> F["4· SemanticKernelProvider<br/>.GetCompletionKernel(config)<br/><i>builds a FRESH Kernel</i>"]
+  F --> G["5· RegisterChatPlugin(kernel, sp)<br/><i>imports ChatPlugin</i>"]
+  G --> H["6· ImportPluginFromObject(TimePlugin)"]
+  H --> I["7· optional KernelSetupHook"]
+  I --> J["8· ApplyUserConfigToKernel<br/><i>currently a no-op that logs</i>"]
+  J --> K["9· new UserKernelInfo(...)"]
+  K --> Z
+    </pre>
+  </div>
+
+  <h2><span class="num">03</span>Under MAF — what the same picture becomes</h2>
+
+  <div class="diagram">
+    <div class="cap">Proposed — the middle ring is gone</div>
+    <pre class="mermaid">
+flowchart TB
+  subgraph M1["RING 1 · UNCHANGED — zero edits"]
+    direction TB
+    MST["webapi/Storage/*<br/><i>IStorageEntity · IStorageContext&lt;T&gt;<br/>Repository&lt;T&gt; · Cosmos/FileSystem/Volatile</i>"]
+    MPC["7 pure controllers"]
+    MOP["Options/* · Auth/* · Hubs/*"]
+  end
+
+  subgraph M2["RING 2 · DELETED"]
+    direction TB
+    X1["KernelManager ✕"]
+    X2["UserKernelInfo ✕"]
+    X3["SemanticKernelProvider ✕"]
+    X4["KernelCleanupService ✕"]
+  end
+
+  subgraph M3["RING 3 · REWRITTEN — thinner, standard types"]
+    direction TB
+    MA["ChatCopilotAgent<br/><i>wraps AIAgent</i>"]
+    MT["tools: AIFunction[]<br/><i>from AgentMemoryPlugin,<br/>KbStatsPlugin, …</i>"]
+    MW["middleware<br/><i>was: 3 filters</i>"]
+    MCP["AIContextProvider<br/><i>was: KernelMemoryRetriever</i>"]
+    MEX["Executor[]<br/><i>was: KernelProcessStep</i>"]
+  end
+
+  MEAI[["Microsoft.Extensions.AI<br/><i>IChatClient · ChatMessage · AIFunction</i>"]]
+  MAF[["Microsoft.Agents.AI<br/><i>AIAgent · AgentSession · Workflows</i>"]]
+  MEVD[["Microsoft.Extensions.VectorData<br/><i>Qdrant connector</i>"]]
+
+  M3 --> MAF
+  M3 --> MEAI
+  MCP --> MEVD
+  MAF --> MEAI
+  M1 -.->|still no framework refs| M3
+
+  style M2 stroke-dasharray: 5 5
+    </pre>
+  </div>
+
+  <div class="diagram">
+    <div class="cap">MAF — object model at instance level</div>
+    <pre class="mermaid">
+classDiagram
+  class IChatClient {
+    &lt;&lt;Microsoft.Extensions.AI&gt;&gt;
+    +GetResponseAsync(messages, options) ChatResponse
+  }
+  note for IChatClient "Singleton per endpoint. Shared by ALL tenants. Stateless. Nothing to evict."
+
+  class AIAgent {
+    &lt;&lt;Microsoft.Agents.AI&gt;&gt;
+    +RunAsync(messages, session) AgentResponse
+    +CreateSessionAsync() AgentSession
+    +SerializeSession(session) JsonElement
+  }
+
+  class ChatClientAgentOptions {
+    +ChatOptions ChatOptions
+    +ChatHistoryProvider ChatHistoryProvider
+    +AIContextProviders providers
+  }
+
+  class ChatOptions {
+    &lt;&lt;Microsoft.Extensions.AI&gt;&gt;
+    +string ModelId
+    +float Temperature
+    +int MaxOutputTokens
+    +string Instructions
+    +AITool[] Tools
+  }
+  note for ChatOptions "Per-tenant config lives HERE. A plain config object, not a service container. Nothing to cache."
+
+  class AgentSession {
+    &lt;&lt;Microsoft.Agents.AI&gt;&gt;
+    +StateBag
+  }
+  note for AgentSession "Per-conversation. Passed INTO RunAsync. Built per-request from ChatMessageRepository."
+
+  class AIContextProvider {
+    &lt;&lt;abstract&gt;&gt;
+    +ProvideAIContextAsync(ctx) AIContext
+    +StoreAIContextAsync(ctx) void
+  }
+  note for AIContextProvider "SHARED ACROSS ALL SESSIONS AND USERS. Must hold NO tenant state in fields."
+
+  class ChatMessageRepository {
+    &lt;&lt;ours - unchanged&gt;&gt;
+    +FindByChatIdAsync(chatId, skip, count)
+    +UpsertAsync(message)
+  }
+
+  AIAgent "1" *-- "1" ChatClientAgentOptions
+  ChatClientAgentOptions *-- ChatOptions
+  ChatClientAgentOptions o-- AIContextProvider
+  AIAgent --> IChatClient : calls
+  AIAgent ..> AgentSession : creates
+  AIContextProvider ..> AgentSession : reads and writes tenant state
+  AgentSession ..> ChatMessageRepository : hydrated from
+    </pre>
+  </div>
+
+  <h2><span class="num">04</span>Type-for-type</h2>
+
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Ours today</th><th>SK type it holds</th><th>Under MAF</th></tr></thead>
+      <tbody>
+        <tr><td><code>UserKernelInfo</code></td><td><code>Kernel</code></td><td><span class="pill dead">deleted</span> config → <code>ChatOptions</code></td></tr>
+        <tr><td><code>KernelManager</code></td><td><code>Kernel</code> cache</td><td><span class="pill dead">deleted</span></td></tr>
+        <tr><td><code>SemanticKernelProvider</code></td><td><code>Kernel _defaultKernel</code></td><td><span class="pill dead">deleted</span> → DI-registered <code>IChatClient</code></td></tr>
+        <tr><td><code>KernelCleanupService</code></td><td>—</td><td><span class="pill dead">deleted</span> nothing heavy to evict</td></tr>
+        <tr><td><code>ChatCopilotAgent</code></td><td><code>ChatCompletionAgent</code>, <code>ChatHistoryAgentThread</code></td><td><code>AIAgent</code> + <code>AgentSession</code></td></tr>
+        <tr><td><code>ChatPlugin</code></td><td><code>Kernel</code>, <code>KernelArguments</code>, <code>ChatHistory</code></td><td>tools + an <code>AIContextProvider</code></td></tr>
+        <tr><td>3 × filter</td><td><code>IFunctionInvocationFilter</code> etc.</td><td>middleware via <code>.AsBuilder().Use()</code></td></tr>
+        <tr><td><code>AnthropicChatCompletionService</code></td><td><em>implements</em> <code>IChatCompletionService</code></td><td>implement <code>IChatClient</code> — <span class="pill ok">or delete</span>, M.E.AI ships one</td></tr>
+        <tr><td>4 × <code>KernelProcessStep</code></td><td><code>KernelProcessStep</code> <span class="pill dead">discontinued</span></td><td><code>Executor</code> + <code>[MessageHandler]</code></td></tr>
+        <tr><td><code>KernelMemoryRetriever</code></td><td><code>IKernelMemory</code> <span class="pill dead">archived</span></td><td><code>AIContextProvider</code> + MEVD</td></tr>
+        <tr><td><code>webapi/Storage/*</code></td><td><strong>none</strong></td><td><span class="pill ok">unchanged</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2><span class="num">05</span>Three things the map turned up</h2>
+
+  <p>
+    These are pre-existing, unrelated to the migration, and worth knowing regardless of what we
+    decide. I found them while tracing the object graph.
+  </p>
+
+  <div class="note warn">
+    <span class="label">1 · Scoped services captured on a singleton Kernel</span>
+    <p>
+      <code>ChatExtractionPlugin</code>, <code>KbStatsPlugin</code> and <code>AgentMemoryPlugin</code>
+      are registered <strong>Scoped</strong>. They're resolved from the <em>request</em> container
+      (<code>ChatController.cs:157-161</code>) and then imported onto a <strong>cached, effectively
+      singleton-lifetime <code>Kernel</code></strong>. The guard (<code>kernel.Plugins.Contains("Extraction")</code>)
+      prevents a duplicate-import crash — but it also means the plugin instance living on that kernel
+      is the one from <em>whichever request built the kernel first</em>, and it outlives its scope.
+      A classic captive-dependency. It happens to work today because those plugins' own dependencies
+      are singletons.
+    </p>
+  </div>
+
+  <div class="note warn">
+    <span class="label">2 · The kernel cache has a benign race</span>
+    <p>
+      <code>GetUserKernelAsync</code> does a non-atomic <code>TryGetValue</code> → build → assign
+      (<code>KernelManager.cs:56-59</code>). Two concurrent first-requests for the same tenant can
+      both build a <code>Kernel</code>; last writer wins. Wasteful, not corrupting — and it also
+      means step 1 (<code>EnsureCollectionExistsAsync</code>) can run twice.
+    </p>
+  </div>
+
+  <div class="note warn">
+    <span class="label">3 · The cache key is <code>$"{userId}:{contextId}"</code>, split on <code>':'</code></span>
+    <p>
+      Eviction re-splits the key with <code>key.Split(':')</code> and a <code>parts.Length == 2</code>
+      check. <strong>A <code>userId</code> containing a colon silently fails to evict.</strong> Not
+      exploitable as-is, but our auth allows a custom <code>X-User-Id</code> header when auth type is
+      <code>None</code> — so the assumption is worth not relying on.
+    </p>
+  </div>
+
+  <h2><span class="num">06</span>The leakiest spot</h2>
+
+  <p>
+    One place lets an SK type escape into the outbound API surface:
+  </p>
+
+  <pre><code><span class="c">// webapi/Models/Response/BotResponsePrompt.cs:48</span>
+<span class="k">public class</span> <span class="t">BotResponsePrompt</span> {
+    ...
+    <span class="k">public</span> <span class="t">ChatHistory</span> <span class="t">MetaPromptTemplate</span> { <span class="k">get</span>; <span class="k">set</span>; }  <span class="c">// ← Microsoft.SemanticKernel type on a response DTO</span>
+}</code></pre>
+
+  <p>
+    Everywhere else, SK stays on the service/plugin side of the house. This one crosses into
+    <code>Models/Response/</code> and gets serialized to the client. Under MAF it becomes a list of
+    <code>Microsoft.Extensions.AI.ChatMessage</code> — still a framework type on a DTO, but at least
+    a standard .NET one rather than a framework-proprietary one.
+  </p>
+  <p>
+    <em>(Don't be fooled by <code>Models.Response.ChatArchive.ChatHistory</code> — despite the name,
+    that one is a <code>List&lt;CopilotChatMessage&gt;</code>, entirely ours.)</em>
+  </p>
+
+  <h2><span class="num">07</span>What this means for the estimate</h2>
+
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Ring</th><th>Scope</th><th>Work</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>1 — SK-free core</strong></td>
+          <td>Storage, auth, options, hubs, 7 controllers</td>
+          <td><span class="pill ok">zero</span> genuinely untouched</td>
+        </tr>
+        <tr>
+          <td><strong>2 — SK-adjacent</strong></td>
+          <td><code>KernelManager</code>, <code>SemanticKernelProvider</code>, <code>UserKernelInfo</code>, <code>KernelCleanupService</code></td>
+          <td><span class="pill warn">delete + redesign tenancy</span> ~695 lines removed, replaced by DI registration and <code>ChatOptions</code></td>
+        </tr>
+        <tr>
+          <td><strong>3 — SK-saturated</strong></td>
+          <td>Plugins, agent, filters, 4 process steps, 4 controllers</td>
+          <td><span class="pill warn">port</span> mostly mechanical; the 4 <code>KernelProcessStep</code>s are a real rewrite</td>
+        </tr>
+        <tr>
+          <td><strong>KM boundary</strong></td>
+          <td>17 files touching <code>IKernelMemory</code></td>
+          <td><span class="pill dead">separate migration</span> → <code>AIContextProvider</code> + MEVD/Qdrant</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="note maf">
+    <span class="label">Net</span>
+    <p>
+      The migration is <strong>narrower than "36 files import SK" implies</strong>, because ring 1 is
+      large and genuinely inert, and much of ring 2 is <em>deletion</em> rather than translation.
+      The real work is three things: <strong>redesign tenancy</strong> (ring 2's reason for
+      existing evaporates), <strong>rewrite the 4 process steps</strong> onto Workflows, and
+      <strong>replace Kernel Memory</strong> with an <code>AIContextProvider</code> over MEVD/Qdrant.
+    </p>
+    <p>
+      And one thing gets structurally <em>worse</em> and must be designed for: today tenant isolation
+      is enforced by construction — each user literally gets a different <code>Kernel</code>. Under
+      MAF, providers are shared across all users and isolation becomes a convention enforced by
+      reading tenant identity out of <code>AgentSession</code> on every call. That is a real safety
+      property we are giving up, and it needs a deliberate replacement.
+    </p>
+  </div>
+
+  <footer>
+    Living document · object graph mapped from source at <code>docs/maf-migration-investigation</code> ·
+    every type and lifetime above was read out of the code, not inferred
+  </footer>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+<script>
+  const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  mermaid.initialize({
+    startOnLoad: true,
+    theme: dark ? 'dark' : 'neutral',
+    themeVariables: { fontFamily: 'ui-monospace, SF Mono, Menlo, monospace', fontSize: '13px' },
+    flowchart: { curve: 'basis', padding: 16 }
+  });
+</script>
+</body>
+</html>
