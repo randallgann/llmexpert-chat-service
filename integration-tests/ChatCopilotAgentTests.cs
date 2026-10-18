@@ -7,7 +7,6 @@
 //         in chronological order, excludes Document-type messages, excludes the current
 //         (latest) user message, and maps AuthorRoles correctly.
 
-#pragma warning disable SYSLIB0050 // FormatterServices obsolete in .NET 9+
 #pragma warning disable SKEXP0110  // ChatHistoryAgentThread is for evaluation purposes only
 
 using System.Runtime.CompilerServices;
@@ -104,8 +103,7 @@ public class ChatCopilotAgentTests
 
         // AgentMemoryPlugin backed by mock infrastructure
         var mockKernelMemory = Substitute.For<Microsoft.KernelMemory.IKernelMemory>();
-        var mockQdrant = (QdrantCollectionManager)System.Runtime.Serialization.FormatterServices
-            .GetUninitializedObject(typeof(QdrantCollectionManager));
+        var mockQdrant = Substitute.For<IQdrantCollectionManager>();
         var memoryPlugin = new AgentMemoryPlugin(
             promptsOptions,
             chatSessionRepo,

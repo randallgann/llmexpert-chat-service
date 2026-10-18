@@ -99,8 +99,13 @@ public class ChatCopilotAgent
         // Get system description (from kernel config or chat session)
         var systemDescription = await this.GetSystemDescriptionAsync(chatSession!, userId, contextId);
 
+        // Retrieve memory with the server-trusted ids before the model runs, so the answer is grounded
+        // and cited even when the model never calls Memory.SearchMemories (issue #2).
+        await this.UpdateBotResponseStatusOnClientAsync(chatId, "Searching memories", cancellationToken);
+        var retrievedContext = await this.PreRetrieveMemoriesAsync(message, chatId, userId, contextId);
+
         // Build the agent with memory plugin
-        var agent = await this.CreateAgentAsync(systemDescription, chatId, userId, contextId, cancellationToken);
+        var agent = await this.CreateAgentAsync(systemDescription, chatId, userId, contextId, retrievedContext, cancellationToken);
 
         // Build agent thread from previous messages (rehydrates ChatHistory from DB)
         var thread = await this.BuildAgentThreadAsync(chatId, cancellationToken);
@@ -124,11 +129,38 @@ public class ChatCopilotAgent
         return botMessage;
     }
 
+    private async Task<string> PreRetrieveMemoriesAsync(string message, string chatId, string userId, string contextId)
+    {
+        string retrievedContext;
+        try
+        {
+            retrievedContext = await this._memoryPlugin.SearchMemoriesAsync(message, chatId, userId, contextId);
+        }
+#pragma warning disable CA1031 // A failed pre-retrieval must not fail the turn; the model can still search or answer.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            // The plugin already catches its own failures; this keeps a turn answering if it ever does not.
+            this._logger.LogWarning(ex, "ChatCopilotAgent pre-retrieval failed for chat {ChatId}", chatId);
+            retrievedContext = string.Empty;
+        }
+
+        if (this._logger.IsEnabled(LogLevel.Information))
+        {
+            this._logger.LogInformation(
+                "ChatCopilotAgent pre-retrieval for chat {ChatId}: {CitationCount} citable sources",
+                chatId, this._memoryPlugin.LastCitationMap.Count);
+        }
+
+        return retrievedContext;
+    }
+
     private async Task<ChatCompletionAgent> CreateAgentAsync(
         string systemDescription,
         string chatId,
         string userId,
         string contextId,
+        string retrievedContext,
         CancellationToken cancellationToken)
     {
         // Clone the kernel and add the memory plugin
@@ -144,7 +176,7 @@ public class ChatCopilotAgent
         }
 
         // Build agent instructions that include context for tool usage
-        var instructions = this.BuildAgentInstructions(systemDescription, chatId, userId, contextId);
+        var instructions = this.BuildAgentInstructions(systemDescription, chatId, userId, contextId, retrievedContext);
 
         // Create the ChatCompletionAgent
 #pragma warning disable SKEXP0110 // Type is for evaluation purposes only
@@ -167,15 +199,26 @@ public class ChatCopilotAgent
         return agent;
     }
 
-    private string BuildAgentInstructions(string systemDescription, string chatId, string userId, string contextId)
+    private string BuildAgentInstructions(string systemDescription, string chatId, string userId, string contextId, string? retrievedContext = null)
     {
+        // With nothing retrieved the instructions are exactly what they were before the pre-retrieval.
+        var hasContext = !string.IsNullOrWhiteSpace(retrievedContext);
+        var searchRule = hasContext
+            ? "1. Relevant context for this question has already been retrieved (at the end of these instructions).\n" +
+              "   Call the Memory.SearchMemories tool again only if that context does not answer the question."
+            : "1. If the user's question might benefit from context from previous conversations, documents,\n" +
+              "   or video transcripts, use the Memory.SearchMemories tool to find relevant information.";
+        var contextBlock = hasContext
+            ? "Relevant context already retrieved for this question (cite it when you use it):\n" +
+              retrievedContext!.TrimEnd() + "\n\n"
+            : string.Empty;
+
         return $"""
             {systemDescription}
 
             You are a helpful AI assistant. When answering questions:
 
-            1. If the user's question might benefit from context from previous conversations, documents,
-               or video transcripts, use the Memory.SearchMemories tool to find relevant information.
+            {searchRule}
                Pass the following parameters:
                - query: A search query describing what information you need
                - chatId: {chatId}
@@ -213,7 +256,7 @@ public class ChatCopilotAgent
                - recencyType: "published" (by publication date) or "added" (by library add date)
                - limit: number of results (default 3)
 
-            Current date: {DateTime.Now:yyyy-MM-dd}
+            {contextBlock}Current date: {DateTime.Now:yyyy-MM-dd}
             Knowledge cutoff: {this._promptOptions.KnowledgeCutoffDate}
             """;
     }
@@ -381,7 +424,7 @@ public class ChatCopilotAgent
             }
 #pragma warning restore SKEXP0110
 
-            // Update citations from memory plugin after response is complete
+            // Citations from the pre-retrieval and any tool call the model made (the map accumulates)
             if (this._memoryPlugin.LastCitationMap.Count > 0)
             {
                 botMessage.Citations = this._memoryPlugin.LastCitationMap.Values.ToList();

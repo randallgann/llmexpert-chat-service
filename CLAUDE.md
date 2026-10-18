@@ -102,6 +102,8 @@ When processing chat messages, the system performs parallel searches across both
 
 This architecture ensures that AI responses can reference both ongoing conversation context and specific topics from imported video transcripts.
 
+On the agent path (`UseAgentOrchestration`), `ChatCopilotAgent` runs this retrieval with the server-trusted ids before the model runs and puts the result in the agent instructions; citations come from that retrieval (plus any later `Memory.SearchMemories` tool call, accumulated per request), not from the model choosing to search.
+
 ### User Isolation
 
 Each user (based on their user ID) gets isolated Qdrant collections, ensuring that:

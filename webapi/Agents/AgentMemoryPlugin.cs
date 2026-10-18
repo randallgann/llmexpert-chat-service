@@ -23,20 +23,21 @@ public class AgentMemoryPlugin
     private readonly PromptsOptions _promptOptions;
     private readonly ChatSessionRepository _chatSessionRepository;
     private readonly IKernelMemory _memoryClient;
-    private readonly QdrantCollectionManager _qdrantCollectionManager;
+    private readonly IQdrantCollectionManager _qdrantCollectionManager;
     private readonly ILogger<AgentMemoryPlugin> _logger;
     private readonly List<string> _memoryNames;
 
     /// <summary>
-    /// Stores the last search results for citation purposes.
+    /// The citable sources found by this request's searches (the pre-retrieval and any later tool call),
+    /// keyed by link. The plugin is scoped per request, so the map is bounded by that request.
     /// </summary>
-    public IDictionary<string, CitationSource> LastCitationMap { get; private set; } = new Dictionary<string, CitationSource>();
+    public IDictionary<string, CitationSource> LastCitationMap { get; } = new Dictionary<string, CitationSource>(StringComparer.OrdinalIgnoreCase);
 
     public AgentMemoryPlugin(
         IOptions<PromptsOptions> promptOptions,
         ChatSessionRepository chatSessionRepository,
         IKernelMemory memoryClient,
-        QdrantCollectionManager qdrantCollectionManager,
+        IQdrantCollectionManager qdrantCollectionManager,
         ILogger<AgentMemoryPlugin> logger)
     {
         this._promptOptions = promptOptions.Value;
@@ -124,7 +125,10 @@ public class AgentMemoryPlugin
 
             // Process and format memories
             var (formattedMemories, citationMap) = this.ProcessAndFormatMemories(relevantMemories, chatSession!);
-            this.LastCitationMap = citationMap;
+            foreach (var (link, citation) in citationMap)
+            {
+                this.LastCitationMap.TryAdd(link, citation);
+            }
 
             this._logger.LogInformation(
                 "Found {Count} relevant memories for query: '{Query}'",
@@ -175,16 +179,14 @@ public class AgentMemoryPlugin
             this._logger.LogDebug("QDRANT_QUERY {Event}", JsonSerializer.Serialize(
                 QdrantDiagnostics.BuildQueryEvent(collectionName, query, relevanceThreshold, -1, filters)));
 
-            // Use the extension method with proper parameters
+            // The collection is already resolved and ensured above, so (like KernelMemoryRetriever) the
+            // extension is not handed the collection manager to resolve the same name again.
             var searchResult = await this._memoryClient.SearchMemoryAsync(
                 collectionName,
                 query,
                 relevanceThreshold,
                 chatId,
-                memoryName,
-                userId,
-                contextId,
-                this._qdrantCollectionManager);
+                memoryName);
 
             lock (relevantMemories)
             {

@@ -6,7 +6,6 @@
 //         IHubContext<MessageRelayHub> using "ReceiveMessageUpdate", and captures
 //         TokenUsage metadata from the final streaming delta onto botMessage.TokenUsage.
 
-#pragma warning disable SYSLIB0050 // FormatterServices obsolete in .NET 9+
 #pragma warning disable SKEXP0110  // ChatHistoryAgentThread / ChatCompletionAgent are for evaluation purposes only
 
 using System.Collections.Generic;
@@ -94,8 +93,7 @@ public class AgentStreamingRelayTests
         });
 
         var mockKernelMemory = Substitute.For<Microsoft.KernelMemory.IKernelMemory>();
-        var mockQdrant = (QdrantCollectionManager)System.Runtime.Serialization.FormatterServices
-            .GetUninitializedObject(typeof(QdrantCollectionManager));
+        var mockQdrant = Substitute.For<IQdrantCollectionManager>();
         var memoryPlugin = new AgentMemoryPlugin(
             promptsOptions,
             chatSessionRepo,
