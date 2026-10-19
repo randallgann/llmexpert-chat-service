@@ -104,6 +104,8 @@ This architecture ensures that AI responses can reference both ongoing conversat
 
 On the agent path (`UseAgentOrchestration`), `ChatCopilotAgent` runs this retrieval with the server-trusted ids before the model runs and puts the result in the agent instructions; citations come from that retrieval (plus any later `Memory.SearchMemories` tool call, accumulated per request), not from the model choosing to search.
 
+Citations (`CitationSource`) also carry the import's identity from the partition tags: `documentId`, `contentId`, `contentTitle`, `contentUrl`, and `startSeconds`/`endSeconds` for video sources only (`youtube`, `video_transcript`); rag-widget's `/v1` mapper prefers them. `import-content` writes segments as UTF-8 without a BOM (older partitions still start with one; rag-widget tolerates it).
+
 ### User Isolation
 
 Each user (based on their user ID) gets isolated Qdrant collections, ensuring that:

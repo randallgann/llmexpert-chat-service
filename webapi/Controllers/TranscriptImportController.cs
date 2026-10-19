@@ -285,9 +285,10 @@ public class TranscriptImportController : ControllerBase
                         {segment.Text}
                         """;
 
-                    // Create stream from text content with explicit UTF-8 encoding
+                    // Create stream from text content as UTF-8 without a BOM: Encoding.UTF8 writes one, and it
+                    // ended up at the start of every header-bearing partition (issue #13).
                     using var stream = new MemoryStream();
-                    using var writer = new StreamWriter(stream, Encoding.UTF8, leaveOpen: true);
+                    using var writer = new StreamWriter(stream, new UTF8Encoding(false), leaveOpen: true);
                     await writer.WriteAsync(formattedContent);
                     await writer.FlushAsync();
                     stream.Position = 0;

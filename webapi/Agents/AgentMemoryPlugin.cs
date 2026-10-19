@@ -275,10 +275,7 @@ public class AgentMemoryPlugin
 
             if (!string.IsNullOrEmpty(memoryName) && this._memoryNames.Contains(memoryName))
             {
-                var citationSource = CitationSource.FromKernelMemoryCitation(
-                    result.Citation,
-                    result.Memory.Text,
-                    result.Memory.Relevance);
+                var citationSource = CitationSource.FromKernelMemoryCitation(result.Citation, result.Memory);
 
                 if (!memoryMap.TryGetValue(memoryName, out var memories))
                 {

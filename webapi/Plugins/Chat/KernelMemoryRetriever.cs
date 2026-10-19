@@ -312,11 +312,7 @@ public class KernelMemoryRetriever
 
                     if (!string.IsNullOrEmpty(memoryName))
                     {
-                        var citationSource = CitationSource.FromKernelMemoryCitation(
-                            result.Citation,
-                            result.Memory.Text,
-                            result.Memory.Relevance
-                        );
+                        var citationSource = CitationSource.FromKernelMemoryCitation(result.Citation, result.Memory);
 
                         if (this._memoryNames.Contains(memoryName))
                         {

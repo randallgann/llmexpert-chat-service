@@ -67,6 +67,11 @@ public class AgentPreRetrievalTests
     {
         Citation.Partition partition = new() { Text = TranscriptText, Relevance = relevance };
         partition.Tags["content_type"] = new List<string?> { "youtube" };
+        partition.Tags["content_id"] = new List<string?> { "6f1c0d2e-4b7a-4c1e-9a1b-2d3e4f5a6b7c" };
+        partition.Tags["content_title"] = new List<string?> { "Me at the zoo" };
+        partition.Tags["content_url"] = new List<string?> { link };
+        partition.Tags["start_time"] = new List<string?> { "12.3" };
+        partition.Tags["end_time"] = new List<string?> { "18.0" };
         Citation citation = new()
         {
             DocumentId = "doc-1",
@@ -273,6 +278,11 @@ public class AgentPreRetrievalTests
         Assert.Equal("text/plain", citation.SourceContentType);
         Assert.Equal(TranscriptText, citation.Snippet);
         Assert.Equal(0.8, citation.RelevanceScore, 3);
+        // Issue #13 P2: the persisted citation carries the import's identity from the partition tags.
+        Assert.Equal("https://www.youtube.com/watch?v=jNQXAC9IVRw", citation.ContentUrl);
+        Assert.Equal(12.3, citation.StartSeconds);
+        Assert.Equal(18.0, citation.EndSeconds);
+        Assert.Equal("Me at the zoo", citation.ContentTitle);
     }
 
     [Theory]

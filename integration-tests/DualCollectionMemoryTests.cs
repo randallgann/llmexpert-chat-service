@@ -218,6 +218,30 @@ public class DualCollectionMemoryTests
     }
 
     /// <summary>
+    /// Issue #13 P2: the legacy retriever's citation carries the import tags too.
+    /// </summary>
+    [Fact]
+    public async Task QueryMemoriesAsyncCitationCarriesImportTags()
+    {
+        var transcriptPartition = new Citation.Partition { Text = "transcript about testing", Relevance = 0.8f };
+        transcriptPartition.Tags["content_type"] = new List<string?> { "youtube" };
+        transcriptPartition.Tags["content_url"] = new List<string?> { "https://www.youtube.com/watch?v=jNQXAC9IVRw" };
+        transcriptPartition.Tags["start_time"] = new List<string?> { "61.0" };
+        var transcriptCitation = new Citation { DocumentId = "content_vid_001", SourceName = "content_vid_001.txt", Link = "idx/content_vid_001/f" };
+        transcriptCitation.Partitions.Add(transcriptPartition);
+
+        var (sut, _, _) = BuildSut(transcriptResult: new SearchResult { Results = new List<Citation> { transcriptCitation } });
+
+        var (_, citationMap) = await sut.QueryMemoriesAsync(Query, ChatId, TokenLimit, UserId, ContextId);
+
+        var citation = Assert.Single(citationMap.Values);
+        Assert.Equal("content_vid_001", citation.DocumentId);
+        Assert.Equal("https://www.youtube.com/watch?v=jNQXAC9IVRw", citation.ContentUrl);
+        Assert.Equal(61.0, citation.StartSeconds);
+        Assert.Null(citation.EndSeconds);
+    }
+
+    /// <summary>
     /// Test 4 (transcript threshold): The -default collection is searched with approximately 0.3
     /// relevance threshold (the 0.3f literal from KernelMemoryRetriever.cs line 248 cast to double).
     /// </summary>
