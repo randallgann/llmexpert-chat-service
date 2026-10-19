@@ -211,8 +211,39 @@ public class AgentStreamingRelayTests
     {
         // Arrange — final streaming delta carries Metadata["Usage"] per RESEARCH.md Pitfall #3.
         // The Usage object exposes InputTokenCount/OutputTokenCount (or PromptTokenCount/CompletionTokenCount).
-        var usageMetadata = new FakeUsageMetadata(promptCount: 42, completionCount: 18);
+        var botMessage = await StreamWithFinalUsageAsync(new FakeUsageMetadata(promptCount: 42, completionCount: 18), "test-chat-token-usage");
 
+        // Assert: prompt and completion land in the two TokenUtils.SemanticFunctions keys (issue #15),
+        // the names rag-widget reads as promptTokens / completionTokens
+        Assert.NotNull(botMessage);
+        Assert.NotNull(botMessage.TokenUsage);
+        Assert.Equal(2, botMessage.TokenUsage.Count);
+        Assert.Equal(42, botMessage.TokenUsage["metaPromptTemplate"]);
+        Assert.Equal(18, botMessage.TokenUsage["responseCompletion"]);
+
+        // rag-widget charges on the sum, which the split leaves unchanged
+        Assert.Equal(60, botMessage.TokenUsage.Values.Sum());
+    }
+
+    [Fact]
+    [Trait("Category", "Phase5")]
+    public async Task StreamingOutputOnlyUsageWritesPromptKeyAsZero()
+    {
+        // A provider that reports only output tokens: both keys are still written, the prompt as 0 (issue #15 D2)
+        var botMessage = await StreamWithFinalUsageAsync(new FakeUsageMetadata(promptCount: 0, completionCount: 25), "test-chat-output-only");
+
+        Assert.NotNull(botMessage.TokenUsage);
+        Assert.Equal(2, botMessage.TokenUsage.Count);
+        Assert.Equal(0, botMessage.TokenUsage["metaPromptTemplate"]);
+        Assert.Equal(25, botMessage.TokenUsage["responseCompletion"]);
+    }
+
+    /// <summary>
+    /// Streams one content chunk and a final delta carrying <paramref name="usage"/> as Metadata["Usage"]
+    /// through StreamAgentResponseAsync and returns the bot message it built.
+    /// </summary>
+    private static async Task<CopilotChatMessage> StreamWithFinalUsageAsync(FakeUsageMetadata usage, string chatId)
+    {
         var fakeChunks = new[]
         {
             new StreamingChatMessageContent(AuthorRole.Assistant, "Some response"),
@@ -220,7 +251,7 @@ public class AgentStreamingRelayTests
             new StreamingChatMessageContent(
                 AuthorRole.Assistant,
                 content: null,
-                metadata: new Dictionary<string, object?> { ["Usage"] = usageMetadata }),
+                metadata: new Dictionary<string, object?> { ["Usage"] = usage }),
         };
 
         var mockChatService = Substitute.For<IChatCompletionService>();
@@ -242,28 +273,17 @@ public class AgentStreamingRelayTests
 
         var chatcopilotAgent = BuildMinimalAgent(kernel, mockHubContext);
         var chatCompletionAgent = BuildMinimalChatCompletionAgent(kernel);
-        var thread = new ChatHistoryAgentThread(new ChatHistory(), id: "test-chat-token-usage");
+        var thread = new ChatHistoryAgentThread(new ChatHistory(), id: chatId);
         var userContent = new ChatMessageContent(AuthorRole.User, "Tell me something");
 
-        // Act
         var method = typeof(ChatCopilotAgent).GetMethod(
             "StreamAgentResponseAsync",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
         Assert.NotNull(method);
 
-        var botMessage = await (Task<CopilotChat.WebApi.Models.Storage.CopilotChatMessage>)method!.Invoke(
+        return await (Task<CopilotChatMessage>)method!.Invoke(
             chatcopilotAgent,
-            new object[] { chatCompletionAgent, userContent, thread, "test-chat-token-usage", "user1", CancellationToken.None })!;
-
-        // Assert: TokenUsage was populated from the final delta's Usage metadata
-        Assert.NotNull(botMessage);
-        Assert.NotNull(botMessage.TokenUsage);
-        Assert.NotEmpty(botMessage.TokenUsage);
-
-        // The projection must capture prompt and completion counts
-        // Exact key names vary by implementation; verify at least 2 entries with positive values
-        Assert.True(botMessage.TokenUsage.Values.Sum() > 0,
-            $"Expected positive token counts in TokenUsage but got: {string.Join(", ", botMessage.TokenUsage.Select(kv => $"{kv.Key}={kv.Value}"))}");
+            new object[] { chatCompletionAgent, userContent, thread, chatId, "user1", CancellationToken.None })!;
     }
 
     /// <summary>

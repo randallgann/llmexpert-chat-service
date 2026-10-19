@@ -402,11 +402,13 @@ public class ChatCopilotAgent
 
                     if (promptCount > 0 || completionCount > 0)
                     {
-                        // Use the same key naming convention as ChatPlugin.GetTokenUsages / TokenUtils.SemanticFunctions
-                        // so the frontend receives a consistently shaped TokenUsage dictionary.
+                        // Prompt and completion as two keys, the TokenUtils.SemanticFunctions names the legacy
+                        // ChatPlugin path uses: metaPromptTemplate (input) and responseCompletion (output).
+                        // Both keys are always written, a missing count as 0 (issue #15).
                         botMessage.TokenUsage = new Dictionary<string, int>
                         {
-                            ["responseCompletion"] = promptCount + completionCount,
+                            ["metaPromptTemplate"] = promptCount,
+                            ["responseCompletion"] = completionCount,
                         };
 
                         // OBS-03 (D-04/D-05): also capture into outer-scope locals for RecordTurn.
