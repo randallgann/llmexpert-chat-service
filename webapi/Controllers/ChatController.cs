@@ -118,6 +118,14 @@ public class ChatController : ControllerBase, IDisposable
         // Put ask's variables in the context we will use.
         var contextVariables = GetContextVariables(ask, authInfo, chatIdString);
 
+        // TC3: a restricted transcript search names at most ContentIdFilter.MaxIds content ids.
+        string? contentIdsRefusal = ContentIdFilter.Refusal(
+            contextVariables.TryGetValue(ContentIdFilter.VariableName, out var rawContentIds) ? rawContentIds?.ToString() : null);
+        if (contentIdsRefusal is not null)
+        {
+            return this.BadRequest(contentIdsRefusal);
+        }
+
         // Verify that the chat exists and that the user has access to it.
         ChatSession? chat = null;
         if (!(await chatSessionRepository.TryFindByIdAsync(chatIdString, callback: c => chat = c)))

@@ -292,7 +292,15 @@ public class ChatPlugin
         string contextId = chatContext.TryGetValue("contextId", out var contextIdValue) ? contextIdValue?.ToString() ?? "" : "";
         this._logger.LogInformation("ChatPlugin: Extracted contextId from chatContext: '{ContextId}'", contextId);
 
-        (var memoryText, var citationMap) = await this._kernelMemoryRetriever.QueryMemoriesAsync(userIntent, chatId, chatMemoryTokenBudget, userId, contextId);
+        // TC3: an optional restriction of the transcript search to some content ids (absent: unrestricted).
+        string? rawContentIds = chatContext.TryGetValue(ContentIdFilter.VariableName, out var contentIdsValue) ? contentIdsValue?.ToString() : null;
+        if (!ContentIdFilter.TryParse(rawContentIds, out var contentIds))
+        {
+            this._logger.LogWarning("ChatPlugin: the {Variable} variable is not a JSON array of strings; ignored, the search is unrestricted", ContentIdFilter.VariableName);
+            contentIds = null;
+        }
+
+        (var memoryText, var citationMap) = await this._kernelMemoryRetriever.QueryMemoriesAsync(userIntent, chatId, chatMemoryTokenBudget, userId, contextId, contentIds);
         if (!string.IsNullOrWhiteSpace(memoryText))
         {
             metaPrompt.AddSystemMessage(memoryText);

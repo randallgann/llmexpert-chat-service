@@ -76,7 +76,9 @@ public class KernelMemoryRetriever
         [Description("User ID for the specific user")]
         string userId = "",
         [Description("Context ID for the specific context")]
-        string contextId = "")
+        string contextId = "",
+        [Description("Content ids the transcript search is restricted to (TC3); null searches every transcript")]
+        IReadOnlyCollection<string>? contentIds = null)
     {
         ChatSession? chatSession = null;
         if (!await this._chatSessionRepository.TryFindByIdAsync(chatId, callback: v => chatSession = v))
@@ -264,13 +266,34 @@ public class KernelMemoryRetriever
             this._logger.LogDebug("QDRANT_QUERY {Event}", System.Text.Json.JsonSerializer.Serialize(
                 QdrantDiagnostics.BuildQueryEvent(collectionName, query, transcriptRelevanceThreshold, -1, null)));
 
-            var searchResult =
-                await this._memoryClient.SearchMemoryAsync(
-                    collectionName,
+            SearchResult searchResult;
+            if (contentIds is { Count: > 0 })
+            {
+                // TC3: only passages tagged with one of these content ids, at the same threshold and limit.
+                if (this._logger.IsEnabled(LogLevel.Information))
+                {
+                    this._logger.LogInformation(
+                        "Restricting the transcript search of {CollectionName} to {ContentIdCount} content ids",
+                        collectionName, contentIds.Count);
+                }
+                searchResult = await this._memoryClient.SearchAsync(
                     query,
-                    transcriptRelevanceThreshold,
-                    null, // Don't filter by document ID for transcript content
-                    null); // Don't filter by memory name for transcript content
+                    collectionName,
+                    filter: null,
+                    filters: ContentIdFilter.BuildFilters(contentIds),
+                    minRelevance: transcriptRelevanceThreshold,
+                    limit: -1);
+            }
+            else
+            {
+                searchResult =
+                    await this._memoryClient.SearchMemoryAsync(
+                        collectionName,
+                        query,
+                        transcriptRelevanceThreshold,
+                        null, // Don't filter by document ID for transcript content
+                        null); // Don't filter by memory name for transcript content
+            }
 
             this._logger.LogInformation(
                 "Search results for transcript collection {CollectionName}, query: '{Query}': {ResultCount} results",
