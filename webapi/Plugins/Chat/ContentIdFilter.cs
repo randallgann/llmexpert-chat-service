@@ -12,6 +12,8 @@ namespace CopilotChat.WebApi.Plugins.Chat;
 /// a house-collection search such as <c>/v1/search/talks</c>). rag-widget sends the request variable
 /// <c>contentIds</c>, a JSON array of strings, only when the search is restricted. Absent, the search is
 /// exactly what it was before. Only the transcript collection is restricted; chat memories never are.
+/// Both chat paths apply it: the legacy ChatPlugin (KernelMemoryRetriever, <see cref="BuildFilters"/>) and
+/// the agent path that production runs (AgentMemoryPlugin, <see cref="BuildAgentFilters"/>).
 /// </summary>
 #pragma warning disable CA1515 // Public: the integration tests call it, as they do KernelMemoryRetriever.
 public static class ContentIdFilter
@@ -83,7 +85,7 @@ public static class ContentIdFilter
     }
 
     /// <summary>
-    /// One filter per id, which Kernel Memory ORs. Each filter repeats the condition of the unrestricted
+    /// The legacy path's filters (KernelMemoryRetriever). One filter per id, which Kernel Memory ORs. Each filter repeats the condition of the unrestricted
     /// transcript search (the chat id tag exactly as SearchMemoryAsync builds it there) and adds the
     /// <c>content_id</c> tag. The repetition is needed because Kernel Memory ORs a separate <c>filter</c>
     /// with the <c>filters</c> list: passed on its own, it would let every passage back in.
@@ -93,5 +95,16 @@ public static class ContentIdFilter
         return ids
             .Select(id => new MemoryFilter().ByTag(ChatIdTag, null!).ByTag(ContentIdTag, id))
             .ToList();
+    }
+
+    /// <summary>
+    /// The agent path's filters (AgentMemoryPlugin). Its unrestricted transcript search has no condition (an
+    /// empty filter), so each filter is the <c>content_id</c> tag alone, one per id, ORed. The caller passes
+    /// them as <c>filters</c> with <c>filter: null</c>: an empty <c>filter</c> beside them would be ORed in
+    /// and match every passage.
+    /// </summary>
+    public static List<MemoryFilter> BuildAgentFilters(IEnumerable<string> ids)
+    {
+        return ids.Select(id => new MemoryFilter().ByTag(ContentIdTag, id)).ToList();
     }
 }

@@ -184,6 +184,16 @@ public class ChatController : ControllerBase, IDisposable
                     ? new CancellationTokenSource(TimeSpan.FromSeconds((double)this._serviceOptions.TimeoutLimitInS))
                     : null;
 
+                // TC3: the agent path is what production runs, so the contentIds restriction goes to it too,
+                // for this request only. Malformed is ignored, as on the legacy path.
+                string? rawAgentContentIds = contextVariables.TryGetValue(ContentIdFilter.VariableName, out var agentContentIdsValue)
+                    ? agentContentIdsValue?.ToString()
+                    : null;
+                if (!ContentIdFilter.TryParse(rawAgentContentIds, out var agentContentIds))
+                {
+                    this._logger.LogWarning("The {Variable} variable is not a JSON array of strings; ignored, the search is unrestricted", ContentIdFilter.VariableName);
+                }
+
                 var botMessage = await agent.ChatAsync(
                     ask.Input,
                     authInfo.UserId,
@@ -191,6 +201,7 @@ public class ChatController : ControllerBase, IDisposable
                     chatIdString,
                     contextId,
                     ask.Images,
+                    agentContentIds,
                     agentCts?.Token ?? default);
 
                 // Return AskResult with the same shape as the legacy path so the frontend

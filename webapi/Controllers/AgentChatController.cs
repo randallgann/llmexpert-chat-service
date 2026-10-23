@@ -166,7 +166,7 @@ public class AgentChatController : ControllerBase
                 chatIdString,
                 contextId,
                 ask.Images,
-                cts?.Token ?? default);
+                cancellationToken: cts?.Token ?? default);
 
             // Return the response in a format similar to the traditional endpoint
             var chatAskResult = new AskResult

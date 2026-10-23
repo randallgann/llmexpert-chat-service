@@ -79,11 +79,16 @@ public class ChatCopilotAgent
         string chatId,
         string contextId,
         List<ImageReference>? images = null,
+        IReadOnlyCollection<string>? contentIds = null,
         CancellationToken cancellationToken = default)
     {
         this._logger.LogInformation(
             "ChatCopilotAgent.ChatAsync started for user {UserId}, chat {ChatId}, context {ContextId}",
             userId, chatId, contextId);
+
+        // TC3: restrict this request's transcript searches (the automatic one below and any the model makes)
+        // on this request's memory plugin. Null leaves them unrestricted.
+        this._memoryPlugin.RestrictTranscriptSearch(contentIds);
 
         // Get the chat session
         ChatSession? chatSession = null;
