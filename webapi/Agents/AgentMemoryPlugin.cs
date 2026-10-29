@@ -33,6 +33,14 @@ public class AgentMemoryPlugin
     /// </summary>
     public IDictionary<string, CitationSource> LastCitationMap { get; } = new Dictionary<string, CitationSource>(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// TC3: the content ids this request's transcript searches are restricted to, or null (unrestricted). Set
+    /// by the server (ChatCopilotAgent, from the request's contentIds variable) on this request-scoped
+    /// instance, never by the model: SearchMemories has no parameter for it, so whatever arguments a
+    /// model-invoked call passes, it is restricted the same way as the automatic search.
+    /// </summary>
+    private IReadOnlyList<string>? _restrictedContentIds;
+
     public AgentMemoryPlugin(
         IOptions<PromptsOptions> promptOptions,
         ChatSessionRepository chatSessionRepository,
@@ -53,6 +61,15 @@ public class AgentMemoryPlugin
             this._promptOptions.WorkingMemoryName,
             "TranscriptContent"
         };
+    }
+
+    /// <summary>
+    /// Restrict this request's transcript searches to the given content ids (TC3); null or empty lifts it.
+    /// Server-side only: not a kernel function, so the model can neither call it nor see it.
+    /// </summary>
+    public void RestrictTranscriptSearch(IReadOnlyCollection<string>? contentIds)
+    {
+        this._restrictedContentIds = contentIds is { Count: > 0 } ? contentIds.ToList() : null;
     }
 
     /// <summary>
@@ -215,8 +232,20 @@ public class AgentMemoryPlugin
 
             // For transcript collection, we search without chatId/memoryName filters
             // Use SearchAsync directly since extension method requires chatId
-            var filter = new MemoryFilter();
             const float transcriptRelevanceThreshold = 0.3f; // lower threshold for transcript content
+
+            // TC3: a restricted request searches only passages tagged with one of its content ids, at the same
+            // threshold and limit: one content_id filter per id in `filters`, ORed, and no `filter` (an empty
+            // one beside them would be ORed in and match everything). Unrestricted, today's empty filter.
+            var restriction = this._restrictedContentIds;
+            MemoryFilter? filter = restriction is null ? new MemoryFilter() : null;
+            List<MemoryFilter>? filters = restriction is null ? null : ContentIdFilter.BuildAgentFilters(restriction);
+            if (restriction is not null && this._logger.IsEnabled(LogLevel.Information))
+            {
+                this._logger.LogInformation(
+                    "Restricting the transcript search of {CollectionName} to {ContentIdCount} content ids",
+                    collectionName, restriction.Count);
+            }
 
             // DIAG-02: Emit one structured query log line at Debug level (site B — transcript/default collection).
             this._logger.LogDebug("QDRANT_QUERY {Event}", JsonSerializer.Serialize(
@@ -226,7 +255,7 @@ public class AgentMemoryPlugin
                 query,
                 collectionName,
                 filter,
-                null,
+                filters,
                 transcriptRelevanceThreshold,  // minRelevance - lower threshold for transcript content
                 -1,    // resultCount - no limit
                 default);
