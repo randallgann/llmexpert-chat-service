@@ -50,7 +50,7 @@
   </ItemGroup>
   <!-- Third-party AI Provider SDKs (for providers without official SK connectors) -->
   <ItemGroup>
-    <PackageVersion Include="Anthropic.SDK" Version="5.8.0" />
+    <PackageVersion Include="Anthropic.SDK" Version="5.10.0" />
   </ItemGroup>
   <!-- Semantic Kernel Plugins - Updated 2026-02-25 (Plugins.Memory and Plugins.Web removed; unused) -->
   <ItemGroup>
