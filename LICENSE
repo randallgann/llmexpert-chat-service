@@ -1,6 +1,9 @@
     MIT License
 
     Copyright (c) Microsoft Corporation.
+    Modifications copyright (c) 2025-2026 Randall Gann (LLMExpert).
+    This repository is derived from https://github.com/microsoft/chat-copilot;
+    the modifications are licensed under the same MIT terms below.
 
     Permission is hereby granted, free of charge, to any person obtaining a copy
     of this software and associated documentation files (the "Software"), to deal

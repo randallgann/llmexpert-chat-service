@@ -1,0 +1,5 @@
+# Microsoft upstream sample spec (2023): placeholder tokens in an OpenAPI example, not secrets
+7d5c59d853649bbd6133b5527d140918fcff58e1:samples/apps/copilot-chat-app/webapi/Skills/OpenApiSkills/GitHubSkill/openapi.json:generic-api-key:5142
+7d5c59d853649bbd6133b5527d140918fcff58e1:samples/apps/copilot-chat-app/webapi/Skills/OpenApiSkills/GitHubSkill/openapi.json:generic-api-key:5284
+7d5c59d853649bbd6133b5527d140918fcff58e1:samples/apps/copilot-chat-app/webapi/Skills/OpenApiSkills/GitHubSkill/openapi.json:generic-api-key:5684
+7d5c59d853649bbd6133b5527d140918fcff58e1:samples/apps/copilot-chat-app/webapi/Skills/OpenApiSkills/GitHubSkill/openapi.json:generic-api-key:5832

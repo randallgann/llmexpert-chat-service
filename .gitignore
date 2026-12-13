@@ -504,3 +504,10 @@ rag-widget-1b0f63fa8b77.json
 
 # Local scratch / clone area (not tracked)
 .clone/
+
+# internal working notes, never published
+.planning/
+plans/
+todos/
+docs/review/
+CLAUDE.local.md
